@@ -539,6 +539,50 @@ code b.r,.onb b.r{color:#FFD27A}
 #card .asks .r .at{text-align:right}
 #card .asks .none{font-size:13px;color:var(--mute)}
 #move label[hidden]{display:none}
+/* ボール：名札の右端のドット絵のボール・カードの箱・ホワイトボードの「あなたのボール」 */
+.tag b.ball{display:inline-flex;align-items:center;gap:1px;flex:none;margin-left:2px;margin-right:-4px;line-height:0}
+.tag b.ball svg,.board .row svg,#card .balls svg{display:block;shape-rendering:crispEdges;flex:none}
+.tag b.ball.go{animation:ballgo .8s ease-in forwards}
+@keyframes ballgo{0%{transform:translateY(0)}35%{transform:translateY(-12px)}60%{transform:translateY(-2px)}100%{transform:translateY(-8px) scale(.4);opacity:0}}
+.board h2,.board h3{display:flex;align-items:baseline;gap:8px}
+.board h2 small,.board h3 small{margin-left:auto;font-size:12px;font-weight:400;color:#6E7590;display:flex;gap:4px;align-items:baseline;white-space:nowrap}
+.board h3{margin:2px 0 0;padding-top:2px;border-top:1px dashed #D9DCE8;font-size:13px;color:var(--ink)}
+.board button.row{font:inherit;font-size:14px;color:inherit;background:none;border:0;padding:0;margin:0;text-align:left;cursor:pointer;width:100%;line-height:inherit}
+.board button.row:hover .t{text-decoration:underline}
+.board .row.b{grid-template-columns:12px minmax(0,1fr) 66px}
+.board .row.b .t{display:flex;align-items:center;gap:4px}
+.board .row .urg{color:#C2410C;font-weight:700;flex:none}
+.board .row.done{grid-template-columns:14px minmax(0,1fr) 76px;cursor:default}
+.board .row.done s{color:#6E7590;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.board .row.done .hop{transform:translateY(-4px)}
+.board .undo,.board .more{font:inherit;font-size:12px;border:0;cursor:pointer;padding:0 8px;border-radius:6px}
+.board .undo{font-weight:700;background:#FFD27A;color:var(--ink);min-height:22px}
+.board .more{background:none;color:#6E7590;padding:0}
+.board button:focus-visible{outline:3px solid var(--turn);outline-offset:1px;border-radius:4px}
+#card .ballonly{display:none;flex-direction:column;gap:8px}
+#card[data-mode=ball] .ballonly{display:flex}
+#card .balls{display:flex;flex-direction:column;gap:8px;background:#262B4D;border:2px solid #3D4570;border-radius:12px;padding:12px 14px}
+#card .balls[hidden]{display:none}
+#card .balls .bh{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--mute)}
+#card .balls .bh .urg{color:#FF9C8A;font-weight:700}
+#card .balls dl{margin:0;display:grid;grid-template-columns:4.5em minmax(0,1fr);gap:2px 10px;font-size:14px}
+#card .balls dt{color:var(--mute);font-size:12.5px;padding-top:2px}
+#card .balls dd{margin:0;overflow-wrap:anywhere}
+#card .balls dd.t{font-weight:700}
+#card .balls .links{display:flex;gap:12px;flex-wrap:wrap;font-size:13px}
+#card .balls .links a{color:#9EC2FF}
+#card .balls .bstate{font-size:13px;color:var(--mute);overflow-wrap:anywhere}
+#card .balls .bstate.done{opacity:.6}
+#card .bacts{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+#card .bacts .sp{flex:1}
+#card .bacts button{padding:0 14px}
+#card .stuckin{display:flex;gap:8px;flex-wrap:wrap}
+#card .stuckin input[type=text]{flex:1;min-width:10em;border-color:#FFD27A}
+#card .others{list-style:none;margin:0;padding:0;border-top:1px solid #3D4570}
+#card .others button{display:flex;align-items:center;gap:8px;width:100%;min-height:40px;padding:0;border-radius:0;border-bottom:1px solid #3D4570;background:none;box-shadow:none;color:#F4F1E8;font-size:13.5px;font-weight:400;text-align:left}
+#card .others span{flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#card .others em{font-style:normal;color:var(--mute);font-size:12px;white-space:nowrap}
+@media (max-width:560px){#card .balls dl{grid-template-columns:4em minmax(0,1fr)}}
 @media (prefers-reduced-motion: reduce){*{animation:none!important}}
 </style>
 </head>
@@ -598,11 +642,17 @@ code b.r,.onb b.r{color:#FFD27A}
     <div class="name"></div>
     <div class="cwd"></div>
     <div class="asked" hidden><i class="mega"></i><div><small></small><span></span></div></div>
+    <div class="balls" hidden></div>
     <div class="text"></div>
     <div class="asks" hidden><div class="hd"><b>今日 頼んだ係</b><small></small></div><div class="list"></div></div>
     <div class="today" hidden><div class="lab">今日</div><div class="stats"></div><div class="lane"></div><div class="axis"></div></div>
     <div class="hint"></div>
     <div class="acts"><button type="button" class="primary"></button><button type="button" class="ghost close">閉じる</button></div>
+  </div>
+  <div class="ballonly">
+    <div class="meta"><b></b><span class="where"></span></div>
+    <div class="balls"></div>
+    <div class="acts"><button type="button" class="ghost open" hidden>セッション名をコピー</button><button type="button" class="ghost close">閉じる</button></div>
   </div>
   <form class="isl" novalidate>
     <div class="ttl"></div>
@@ -999,6 +1049,7 @@ function buildCell(parent, m, x, y) {
   tag.title = m.name;
   // ボスに頼まれた作業の途中なら、名札にメガホンの印（返事を終えたら消える）
   if (asking(m)) { el('i', 'mega', tag).innerHTML = MEGA; tag.querySelector('.mega').style.color = '#FBF6EA'; tag.title = m.name + '（ボスに頼まれた作業の途中）'; }
+  plateBall(tag, m);
 
   let btn;
   if (m.state === 'sleep') {
@@ -1251,23 +1302,10 @@ function update(list, now) {
     r.gpct.classList.toggle('hot', hot);
   }
 
-  // ホワイトボード：待たせている長い順。放置は下に薄く
+  // ホワイトボード：待たせている長い順。放置は下に薄く。ボールがあれば下に「あなたのボール」を積み、放置は1行に詰める
   const turn = list.filter(m => m.state === 'turn').sort((a, b) => a.since - b.since);
   const sleep = list.filter(m => m.state === 'sleep').sort((a, b) => a.since - b.since);
-  boardEl.replaceChildren();
-  el('h2', '', boardEl).textContent = 'あなたの番 ' + turn.length;
-  const rows = [...turn, ...sleep];
-  if (!rows.length) el('div', 'none', boardEl).textContent = 'いまはだれも待っていません';
-  const max = 5;
-  rows.slice(0, max).forEach(m => {
-    const row = el('div', 'row' + (m.state === 'sleep' ? ' dim' : ''), boardEl);
-    el('span', 'dot', row).style.background = m.island.color;
-    el('span', '', row).textContent = m.name;
-    el('span', '', row).textContent = m.status === 'waiting' ? '確認待ち（' + (m.waiting || '許可') + '）' : (m.line || '');
-    const late = m.state === 'turn' && now - m.since >= LATE_MIN * 60e3;
-    el('span', 'ago' + (late ? ' late' : ''), row).textContent = ago(now - m.since);
-  });
-  if (rows.length > max) el('div', 'none', boardEl).textContent = 'ほか ' + (rows.length - max) + ' 人';
+  drawBoard(turn, sleep, now);
 
   drawDaily();
   const d = new Date(now);
@@ -1293,7 +1331,7 @@ function render(members, now) {
   bosses.slice(1).forEach(m => { m.island = OTHER; });
   if (bosses[0]) bosses[0].boss = true;
   list.forEach(m => { m.state = stateOf(m, now); });
-  const sig = islandsSig + JSON.stringify(list.map(m => [m.key, m.name, m.state, m.pending, m.island.id, asking(m)])) + todayAsks().length;
+  const sig = islandsSig + JSON.stringify(list.map(m => [m.key, m.name, m.state, m.pending, m.island.id, asking(m), plateKey(m.name)])) + todayAsks().length;
   // ドラッグ中は部屋を作り直さない（つかんでいる人と島の場所が変わらないように）
   if (sig !== lastSig && !drag) { build(list); lastSig = sig; }
   update(list, now);
@@ -1304,6 +1342,7 @@ function render(members, now) {
     seenAsk.set(m.key, at);
   }
   if (selectedKey) fillCard(now);
+  if (card.dataset.mode === 'ball') fillBallCard();
 }
 
 function fit() {
@@ -1365,10 +1404,11 @@ function fillCard(now) {
     asked.querySelector('small').textContent = 'ボスから・' + ago(now - m.asked.at);
     asked.querySelector('span').textContent = m.asked.line;
   }
+  fillBalls(card.querySelector('.person .balls'), m.boss ? [] : BALLS.filter(b => sameSession(b, m.name)), cardBallId);
   fillCardAsks(m, now);
   fillCardToday(m);
   const hint = card.querySelector('.hint');
-  const btn = card.querySelector('.primary');
+  const btn = card.querySelector('.person > .acts .primary');
   hint.replaceChildren();
   hint.classList.remove('box');
   if (m.status === 'waiting') hint.append('タブで確認の返事を待っています。許可するかを選んでください');
@@ -1405,7 +1445,7 @@ function fillCard(now) {
   btn.onclick = () => copyText(m.name, m.name + ' をコピーしました。ターミナルでこの名前のタブを開いてください');
   card.classList.add('open');
 }
-card.querySelector('.close').addEventListener('click', () => select(selectedKey));
+card.querySelector('.person > .acts .close').addEventListener('click', () => select(selectedKey));
 document.addEventListener('keydown', e => {
   if (e.key !== 'Escape') return;
   if (madeEl.contains(document.activeElement)) closeMade();
@@ -1414,8 +1454,340 @@ document.addEventListener('keydown', e => {
   else if (drag) cancelDrag();
   else if (mv) cancelMove();
   else if (card.dataset.mode === 'island') closeIsland();
+  else if (card.dataset.mode === 'ball') closeBallCard();
   else if (selectedKey) select(selectedKey);
 });
+
+// ---- ボール：だれが次の一手を持っているか（balls.json。ボスが一覧を置き、画面で済んだ・あとで・詰まったを付ける。ボスが読んで係に伝える） ----
+const BALL_COL = { you: '#E5484D', crew: '#34408A', outside: '#8E94A6' };
+const HOLDER_LABEL = { you: 'あなた', crew: '係', outside: '外' };
+const HOLDER_RANK = { you: 0, outside: 1, crew: 2 };
+const MARK_LABEL = { done: '済んだ', later: 'あとで', stuck: '詰まった' };
+const BALL_INK = '#2A1E1A', UNDO_MS = 5000;
+let BALLS = [], MARKS = {}, ballsSig = '', ballsBusy = 0, ballsSeq = 0, cardBallId = '', ballCardId = '', stuckFor = '', stuckDraft = '', boardSig = '';
+const justDone = new Map(); // 済んだを押したボール → 取り消せる期限。そのあいだホワイトボードに線を引いて残す
+const goneBall = new Map(); // 済んだで名札から跳ねて消えるボール：セッション名（小文字） → { holder, until }
+const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
+function pxSvg(w, h, body) { return `<svg width="${w * 2}" height="${h * 2}" viewBox="0 0 ${w} ${h}" aria-hidden="true">${body}</svg>`; }
+function pxR(x, y, w, h, f) { return `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${f}"/>`; }
+// 7x7 のドット絵のボール。外の返事待ちは点線の輪だけ
+function ballSvg(holder) {
+  const col = BALL_COL[holder] || BALL_COL.you;
+  if (holder === 'outside') return pxSvg(7, 7, [[2, 0], [4, 0], [0, 2], [6, 2], [0, 4], [6, 4], [2, 6], [4, 6], [1, 1], [5, 1], [1, 5], [5, 5]].map(([x, y]) => pxR(x, y, 1, 1, col)).join(''));
+  return pxSvg(7, 7, pxR(2, 0, 3, 1, BALL_INK) + pxR(1, 1, 1, 1, BALL_INK) + pxR(5, 1, 1, 1, BALL_INK) + pxR(0, 2, 1, 3, BALL_INK) + pxR(6, 2, 1, 3, BALL_INK) + pxR(1, 5, 1, 1, BALL_INK) + pxR(5, 5, 1, 1, BALL_INK) + pxR(2, 6, 3, 1, BALL_INK)
+    + pxR(2, 1, 3, 1, col) + pxR(1, 2, 5, 3, col) + pxR(2, 5, 3, 1, col) + pxR(2, 2, 1, 1, '#fff') + pxR(3, 3, 1, 1, 'rgba(255,255,255,.55)') + pxR(4, 4, 1, 1, 'rgba(0,0,0,.25)'));
+}
+// 詰まった：ボールの横にレンガの壁
+const BRICK = pxSvg(5, 7, pxR(0, 0, 5, 7, '#A0522D') + pxR(0, 2, 5, 1, '#E9D2AE') + pxR(0, 5, 5, 1, '#E9D2AE') + pxR(2, 0, 1, 2, '#E9D2AE') + pxR(1, 3, 1, 2, '#E9D2AE') + pxR(3, 3, 1, 2, '#E9D2AE') + pxR(2, 6, 1, 1, '#E9D2AE'));
+function markOf(b) { return MARKS[b.id] || null; }
+function isDone(b) { const k = markOf(b); return !!k && k.mark === 'done'; }
+function sameSession(b, name) { return !!b.session && b.session.toLowerCase() === name.toLowerCase(); }
+// そのセッションの、まだ済んでいないボール（あなた → 外 → 係 の順）
+function liveBallsOf(name) { return BALLS.filter(b => sameSession(b, name) && !isDone(b)).sort((a, c) => HOLDER_RANK[a.holder] - HOLDER_RANK[c.holder]); }
+function plateOf(name) {
+  const bs = liveBallsOf(name);
+  if (!bs.length) return null;
+  return { holder: bs[0].holder, stuck: bs.some(b => markOf(b)?.mark === 'stuck') };
+}
+function plateKey(name) {
+  const p = plateOf(name), g = goneBall.get(name.toLowerCase());
+  return (p ? p.holder + (p.stuck ? '!' : '') : '') + (g && Date.now() < g.until ? '~' : '');
+}
+// 名札の右端にボール（ボスの名札には出さない）。済んだを押した直後は、跳ねて消えるボールを1度だけ出す
+function plateBall(tag, m) {
+  if (m.boss) return;
+  const p = plateOf(m.name), g = goneBall.get(m.name.toLowerCase());
+  if (!p) {
+    if (g && Date.now() < g.until && !reduceMotion.matches) el('b', 'ball go', tag).innerHTML = ballSvg(g.holder);
+    return;
+  }
+  el('b', 'ball', tag).innerHTML = ballSvg(p.holder) + (p.stuck ? BRICK : '');
+  tag.title += '（' + HOLDER_LABEL[p.holder] + 'のボール' + (p.stuck ? '・詰まった' : '') + '）';
+}
+function ballDays(b) {
+  if (!b.created) return '';
+  const [y, mo, d] = b.created.split('-').map(Number);
+  const t = new Date(); t.setHours(0, 0, 0, 0);
+  return Math.max(0, Math.round((t - new Date(y, mo - 1, d)) / 864e5)) + 1 + '日目';
+}
+function ballIsland(b) {
+  if (b.session) return islandOf(b.session);
+  if (b.island) return islandOf(b.island);
+  return null;
+}
+// ホワイトボードに並べるあなたのボール：急ぎ → 古い順（サーバーの並び）。あとでは下に。済んだは取り消せるあいだだけ残す
+function yourBalls(now) {
+  for (const [id, until] of justDone) if (now >= until) justDone.delete(id);
+  return BALLS.filter(b => b.holder === 'you' && (!isDone(b) || justDone.has(b.id)))
+    .map((b, i) => ({ b, i, later: markOf(b)?.mark === 'later' && !justDone.has(b.id) }))
+    .sort((a, c) => a.later - c.later || a.i - c.i).map(x => x.b);
+}
+function drawBoard(turn, sleep, now) {
+  const mine = yourBalls(now);
+  const turnRow = m => ({ dim: m.state === 'sleep', dot: m.island.color, name: m.name,
+    line: m.status === 'waiting' ? '確認待ち（' + (m.waiting || '許可') + '）' : (m.line || ''),
+    ago: ago(now - m.since), late: m.state === 'turn' && now - m.since >= LATE_MIN * 60e3 });
+  let plan;
+  if (!mine.length) {
+    const rows = [...turn, ...sleep];
+    plan = { turnN: turn.length, rows: rows.slice(0, 5).map(turnRow), more: rows.length > 5 ? 'ほか ' + (rows.length - 5) + ' 人' : '' };
+  } else {
+    // 壁の高さ（186px）は変えない。見出し2つと5行に収める。ボールは2行は残し、放置は見出しの右に「放置 N人」と詰める
+    const ballShow = turn.length ? Math.min(mine.length, Math.max(2, 5 - turn.length)) : Math.min(mine.length, 4);
+    const turnShow = Math.min(turn.length, 5 - ballShow);
+    plan = { turnN: turn.length, rows: turn.slice(0, turnShow).map(turnRow), turnMore: turn.length - turnShow,
+      ballN: mine.filter(b => !isDone(b)).length, sleepN: sleep.length, ballMore: mine.length - ballShow,
+      balls: mine.slice(0, ballShow).map(b => {
+        const k = markOf(b), isl = ballIsland(b);
+        return { id: b.id, done: justDone.has(b.id), holder: b.holder, title: b.title, urgent: !!b.urgent, dot: isl ? isl.color : '#9AA0B2',
+          later: k?.mark === 'later', stuck: k?.mark === 'stuck', ago: k?.mark === 'later' ? 'あとで' : ballDays(b) };
+      }) };
+  }
+  // 中身が変わったときだけ描き直す（キーボードで行を選んでいても外れないように）
+  const sig = JSON.stringify(plan);
+  if (sig === boardSig && boardEl.childElementCount) return;
+  boardSig = sig;
+  const focused = boardEl.contains(document.activeElement) ? document.activeElement.dataset.k : '';
+  boardEl.replaceChildren();
+  const h = el('h2', '', boardEl);
+  h.append('あなたの番 ' + plan.turnN);
+  if (plan.turnMore) el('small', '', h).textContent = 'ほか ' + plan.turnMore + ' 人';
+  if (!plan.rows.length) el('div', 'none', boardEl).textContent = 'いまはだれも待っていません';
+  plan.rows.forEach(r => {
+    const row = el('div', 'row' + (r.dim ? ' dim' : ''), boardEl);
+    el('span', 'dot', row).style.background = r.dot;
+    el('span', '', row).textContent = r.name;
+    el('span', '', row).textContent = r.line;
+    el('span', 'ago' + (r.late ? ' late' : ''), row).textContent = r.ago;
+  });
+  if (plan.more) el('div', 'none', boardEl).textContent = plan.more;
+  if (!plan.balls) return;
+  const h3 = el('h3', '', boardEl);
+  h3.append('あなたのボール ' + plan.ballN);
+  const sm = el('small', '', h3);
+  if (plan.ballMore > 0) {
+    const mb = el('button', 'more', sm); mb.type = 'button'; mb.dataset.k = 'more';
+    mb.textContent = 'ほか ' + plan.ballMore + ' 件 ›';
+    mb.addEventListener('click', () => { const b = yourBalls(Date.now())[plan.balls.length]; if (b) openBall(b.id); });
+  }
+  if (plan.sleepN) sm.append((plan.ballMore > 0 ? '・' : '') + '放置 ' + plan.sleepN + '人');
+  plan.balls.forEach(r => {
+    if (r.done) {
+      const row = el('div', 'row b done', boardEl);
+      el('span', 'hop', row).innerHTML = reduceMotion.matches ? '' : ballSvg(r.holder);
+      el('s', '', row).textContent = r.title;
+      const u = el('button', 'undo', row); u.type = 'button'; u.dataset.k = 'u:' + r.id; u.textContent = '取り消す';
+      u.addEventListener('click', () => markBall(r.id, ''));
+      return;
+    }
+    const row = el('button', 'row b' + (r.later ? ' dim' : ''), boardEl);
+    row.type = 'button'; row.dataset.k = 'b:' + r.id; row.dataset.id = r.id;
+    row.title = '押すと開く。D 済んだ・L あとで・S 詰まった・C コピー';
+    el('span', 'dot', row).style.background = r.dot;
+    const t = el('span', 't', row);
+    if (r.stuck) t.insertAdjacentHTML('beforeend', BRICK);
+    if (r.urgent) el('b', 'urg', t).textContent = '急ぎ';
+    el('span', '', t).textContent = r.title;
+    el('span', 'ago', row).textContent = r.stuck ? '詰まった' : r.ago;
+    row.addEventListener('click', () => openBall(r.id));
+  });
+  if (focused) {
+    // 済んだで行が「取り消す」に、取り消すで「取り消す」が行に入れ替わっても、同じボールにフォーカスを残す
+    const id = focused.slice(2), other = focused.startsWith('b:') ? 'u:' + id : focused.startsWith('u:') ? 'b:' + id : '';
+    (boardEl.querySelector(`[data-k="${CSS.escape(focused)}"]`) || (other && boardEl.querySelector(`[data-k="${CSS.escape(other)}"]`)))?.focus();
+  }
+}
+// ボールの行・カードの箱で押すキー（D 済んだ・L あとで・S 詰まった・C コピー）。打っている欄の中では効かない
+function ballKey(e, id) {
+  if (e.metaKey || e.ctrlKey || e.altKey || e.isComposing || e.target.matches('input,textarea')) return;
+  const b = BALLS.find(x => x.id === id);
+  if (!b) return;
+  const k = e.key.toLowerCase();
+  if (k === 'c' && b.copy) { copyText(b.copy, 'コピーしました'); e.preventDefault(); return; }
+  if (markOf(b)?.relayed) return;
+  if (k === 'd' && !isDone(b)) markBall(id, 'done');
+  else if (k === 'l' && !markOf(b)) markBall(id, 'later');
+  else if (k === 's' && !markOf(b)) { openBall(id); askStuck(id); }
+  else return;
+  e.preventDefault();
+}
+document.addEventListener('keydown', e => {
+  const row = e.target.closest?.('.board button.row[data-id]');
+  if (row) ballKey(e, row.dataset.id);
+});
+// ボールを開く：セッションが動いていればその人のカード、なければボールだけのカード
+function openBall(id) {
+  const b = BALLS.find(x => x.id === id);
+  if (!b) return;
+  const m = b.session && lastList.find(x => sameSession(b, x.name) && !x.boss);
+  if (card.dataset.mode === 'island') closeIsland();
+  cardBallId = id;
+  if (m) {
+    ballCardId = '';
+    if (selectedKey !== m.key) select(m.key); else fillCard(Date.now());
+    return;
+  }
+  if (selectedKey) select(selectedKey);
+  ballCardId = id;
+  card.dataset.mode = 'ball';
+  fillBallCard();
+  card.classList.add('open');
+}
+function closeBallCard() { ballCardId = ''; stuckFor = ''; card.classList.remove('open'); card.dataset.mode = 'person'; }
+function fillBallCard() {
+  const b = BALLS.find(x => x.id === ballCardId);
+  if (!b) { closeBallCard(); return; }
+  const box = card.querySelector('.ballonly');
+  const isl = ballIsland(b);
+  box.querySelector('.meta b').style.background = isl ? isl.color : '#9AA0B2';
+  const running = b.session && lastList.some(m => sameSession(b, m.name));
+  box.querySelector('.where').textContent = (isl ? isl.label + '・' : '') + (!b.session ? 'セッションにつながらない手作業' : b.session + (running ? '' : '（いまは動いていません）'));
+  const open = box.querySelector('.open');
+  open.hidden = !b.session;
+  open.onclick = () => copyText(b.session, b.session + ' をコピーしました。ターミナルでこの名前のタブを開いてください');
+  // 残りは、ホワイトボードと同じあなたのボール
+  const list = BALLS.filter(x => x.holder === 'you' && (!isDone(x) || !markOf(x).relayed));
+  fillBalls(box.querySelector('.balls'), list.includes(b) ? list : [b, ...list], b.id);
+}
+// カードのボールの箱。list のうち selId を3行で、残りを1行ずつ
+function fillBalls(box, list, selId) {
+  if (!list.length) { box.hidden = true; box.dataset.sig = ''; box.dataset.id = ''; return; }
+  box.hidden = false;
+  list = [...list].sort((a, c) => isDone(a) - isDone(c) || HOLDER_RANK[a.holder] - HOLDER_RANK[c.holder]);
+  const b = list.find(x => x.id === selId) || list[0];
+  const k = markOf(b);
+  const sig = JSON.stringify([b, k, list.map(x => [x.id, x.title, x.holder, markOf(x)?.mark]), stuckFor === b.id, ballDays(b)]);
+  if (box.dataset.sig === sig) return;
+  box.dataset.sig = sig;
+  box.dataset.id = b.id;
+  const refill = id => { box.dataset.sig = ''; fillBalls(box, list, id); };
+  box.replaceChildren();
+  const bh = el('div', 'bh', box);
+  bh.insertAdjacentHTML('beforeend', ballSvg(b.holder) + (k?.mark === 'stuck' ? BRICK : ''));
+  el('span', '', bh).textContent = HOLDER_LABEL[b.holder] + 'のボール' + (list.length > 1 ? '（' + list.length + 'つ）' : '') + (b.created ? '・' + ballDays(b) : '');
+  if (b.urgent) el('span', 'urg', bh).textContent = '急ぎ';
+  const dl = el('dl', '', box);
+  [['タスク', b.title, 't'], ['どこまで', b.progress], ['なぜ', b.why]].forEach(([dt, dd, cls]) => {
+    if (!dd) return;
+    el('dt', '', dl).textContent = dt;
+    el('dd', cls || '', dl).textContent = dd;
+  });
+  if (b.links?.length) {
+    const ls = el('div', 'links', box);
+    b.links.forEach(l => { const a = el('a', '', ls); a.href = l.url; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.textContent = l.label; });
+  }
+  const btn = (parent, cls, text, fn) => { const x = el('button', cls, parent); x.type = 'button'; x.textContent = text; x.addEventListener('click', fn); return x; };
+  if (k) el('div', 'bstate' + (k.mark === 'done' ? ' done' : ''), box).textContent = MARK_LABEL[k.mark] + (k.note ? '：' + k.note : '') + (k.relayed ? '・ボスが読みました' : '・ボス待ち');
+  if (stuckFor === b.id && !k) {
+    const row = el('div', 'stuckin', box);
+    const inp = el('input', '', row); inp.type = 'text'; inp.maxLength = 200; inp.placeholder = 'ひとこと（空でも入ります）'; inp.setAttribute('aria-label', '詰まった理由');
+    // 一覧が置き直されて箱を作り直しても、書きかけは残す
+    inp.value = stuckDraft;
+    inp.addEventListener('input', () => { stuckDraft = inp.value; });
+    const send = () => { stuckFor = ''; stuckDraft = ''; markBall(b.id, 'stuck', inp.value); };
+    btn(row, 'primary', '入れる', send);
+    btn(row, 'ghost', 'やめる', () => { stuckFor = ''; refill(b.id); });
+    inp.addEventListener('keydown', e => {
+      if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); send(); }
+      if (e.key === 'Escape') { e.stopPropagation(); stuckFor = ''; refill(b.id); }
+    });
+    setTimeout(() => { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); }, 0);
+  } else {
+    const acts = el('div', 'bacts', box);
+    if (!k?.relayed) {
+      if (k?.mark !== 'done') btn(acts, 'primary', '済んだ', () => markBall(b.id, 'done'));
+      if (!k) {
+        btn(acts, 'ghost', 'あとで', () => markBall(b.id, 'later'));
+        btn(acts, 'ghost', '詰まった', () => askStuck(b.id));
+      } else btn(acts, 'ghost', '取り消す', () => markBall(b.id, ''));
+    }
+    el('span', 'sp', acts);
+    if (b.copy) btn(acts, 'ghost', 'コピー', () => copyText(b.copy, 'コピーしました'));
+    if (!acts.querySelector('button')) acts.remove();
+  }
+  const rest = list.filter(x => x !== b);
+  if (rest.length) {
+    const ul = el('ul', 'others', box);
+    rest.forEach(x => {
+      // ボールだけのカードからは openBall で開き直す（動いているセッションのボールなら、その人のカードへ）
+      const o = btn(el('li', '', ul), '', '', () => { stuckFor = ''; if (ballCardId) { openBall(x.id); return; } cardBallId = x.id; refill(x.id); });
+      o.insertAdjacentHTML('beforeend', ballSvg(x.holder));
+      el('span', '', o).textContent = x.title;
+      const mk = markOf(x);
+      el('em', '', o).textContent = HOLDER_LABEL[x.holder] + '・' + (mk ? MARK_LABEL[mk.mark] : ballDays(x));
+    });
+  }
+}
+card.querySelector('.ballonly .close').addEventListener('click', closeBallCard);
+card.addEventListener('keydown', e => {
+  const box = e.target.closest?.('.balls');
+  if (box && box.dataset.id && !e.target.closest('.others')) ballKey(e, box.dataset.id);
+});
+function askStuck(id) {
+  if (stuckFor !== id) stuckDraft = '';
+  stuckFor = id;
+  card.querySelectorAll('.balls').forEach(x => { x.dataset.sig = ''; });
+  redrawBalls();
+}
+function redrawBalls() { render(lastMembers, Date.now()); }
+// 印を付ける・外す（mark が空なら取り消し）。先に画面を変え、送れなかったら戻す
+// 同じボールの印は1つずつ順に送る（済んだ→取り消すを続けて押しても、サーバーで順が入れ替わらないように）
+const markQueue = new Map();
+function markBall(id, mark, note) {
+  const b = BALLS.find(x => x.id === id);
+  if (!b) return;
+  const prev = MARKS[id];
+  for (const [k, g] of goneBall) if (Date.now() >= g.until) goneBall.delete(k);
+  if (mark === 'done' && b.session) {
+    const p = plateOf(b.session);
+    if (p) goneBall.set(b.session.toLowerCase(), { holder: p.holder, until: Date.now() + 900 });
+  }
+  MARKS = { ...MARKS };
+  if (mark) MARKS[id] = { mark, note: (note || '').trim(), at: Date.now(), by: 'office', relayed: false };
+  else delete MARKS[id];
+  if (mark === 'done') { justDone.set(id, Date.now() + UNDO_MS); setTimeout(redrawBalls, 950); setTimeout(redrawBalls, UNDO_MS + 50); }
+  else justDone.delete(id);
+  redrawBalls();
+  const mine = MARKS[id];
+  ballsSeq++;
+  ballsBusy++;
+  const run = (markQueue.get(id) || Promise.resolve()).then(async () => {
+    const r = await fetch('/api/balls/mark', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, mark, note: note || '' }) });
+    if (!r.ok) throw new Error(await r.text());
+  });
+  const tail = run.catch(() => {});
+  markQueue.set(id, tail);
+  run.catch(e => {
+    // あとから押した印で画面が変わっていたら、そちらを残す
+    if (MARKS[id] !== mine) return;
+    MARKS = { ...MARKS };
+    if (prev) MARKS[id] = prev; else delete MARKS[id];
+    justDone.delete(id);
+    copyToast('残せませんでした：' + (e.message || '').trim());
+    redrawBalls();
+  }).finally(() => {
+    ballsBusy--;
+    if (markQueue.get(id) === tail) markQueue.delete(id);
+    if (!ballsBusy) loadBalls();
+  });
+}
+// 読み直す。印を送っている途中は、古い中身で画面を戻さないように読まない
+async function loadBalls() {
+  if (ballsBusy) return;
+  const seq = ++ballsSeq; // あとから始めた読み込みや印の送信があれば、この応答は古いので使わない
+  try {
+    const r = await fetch('/api/balls', { cache: 'no-store' });
+    if (!r.ok || ballsBusy || seq !== ballsSeq) return;
+    const j = await r.json();
+    if (ballsBusy || seq !== ballsSeq) return;
+    const sig = JSON.stringify([j.balls, j.marks]);
+    if (sig === ballsSig) return;
+    ballsSig = sig;
+    BALLS = j.balls || [];
+    MARKS = j.marks || {};
+    redrawBalls();
+  } catch (e) {}
+}
 
 // ---- 判断箱：ボスが置いた問いに答え、係への指示を出す（decisions.json。ボスが読んで係に伝える） ----
 // 壁の下にモチが立つ。答え待ちが増えるほど大きくなって落ち着きがなくなり、押すと決裁トレイ（1件ずつ決める窓）が開く
@@ -2377,6 +2749,7 @@ async function tick() {
     setIslands(await ri.json());
     render(await rc.json() || [], Date.now());
     loadDecisions();
+    loadBalls();
     document.getElementById('err').style.display = 'none';
   } catch (e) {
     const err = document.getElementById('err');

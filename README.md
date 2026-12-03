@@ -41,6 +41,7 @@ claude-office puts that scattered state into one office.
 | Whiteboard | Sessions on "your turn", longest-waiting first. Orange after 10 minutes |
 | Card | Click a character to see its working directory, the start of its last reply, and a button to copy its session name |
 | Decision box | Mochi, a rice-cake character standing below the wall, holds the questions the boss leaves for you (the more are waiting, the bigger and more restless it gets). Click Mochi, then click an option or press its number. Urgent ones come first, and the count goes down as you answer. Nothing to set up. The boss passes your answers on |
+| Balls | Who holds the next step of each task. A pixel ball at the right end of a name tag: red = you, navy = the session, dotted = waiting on someone outside; a brick wall next to it when it is stuck. The card shows three lines (task, how far, why it is stopped) with [済んだ] done, [あとで] later, [詰まった] stuck, and [コピー] copy. The whiteboard lists "your balls" under "your turn", including manual tasks that belong to no session. The boss places the balls and passes your marks on |
 | Context | A usage gauge under each name tag (yellow at 60%, red at 80% with a "time to /compact" hint) |
 | Usage | On the top wall, usage of the 5-hour and weekly limits and time until reset |
 | Today | A "今日の日報" (daily report) board on the wall: total time sessions spent working today, number of prompts, and time per island. Island signs show "今日 2時間10分", and the card shows that session's time with a timeline of when it worked. Click the board for the full day by island and the busiest sessions |
@@ -106,6 +107,15 @@ claude -n blog@draft
 | `POST /api/decisions/answer` | Answer (`{"id","choice","note","by"}`; `choice` is an option's `v`, `later`, `ask`, or `drop` (withdraw); set `by` when copying an answer given somewhere else, such as claude.ai) |
 | `POST /api/decisions/relayed` | Mark as passed on (`{"answers":[id],"notes":[id]}`; a question whose chosen answer was passed on is closed) |
 
+**Balls**: a ball is one task, and its holder is who has to make the next move (`~/.claude/office/balls.json`). The boss places the whole list; a ball with a `session` shows on that session's name tag and card, and one without a session (a manual task) shows only on the whiteboard. On the card or on a whiteboard row, press [済んだ] done (D), [あとで] later (L), [詰まった] stuck (S, with a short note), or [コピー] copy (C). Done can be undone for 5 seconds on the whiteboard, and from the card until the boss reads it (for a manual task, while its card stays open). `crew` and `outside` balls show on the name tag and card only while that session is running. Balls do not count toward the orange strip or the "(N)" in the tab title. As with the decision box, this screen sends nothing to any session.
+
+| Endpoint | What it does |
+|---|---|
+| `GET /api/balls` | Balls, marks, and stats for the last 7 days (done on this screen vs. done reported in chat, stuck, and the median time from placed to done) |
+| `POST /api/balls` | Replace the whole list (`[{"id","title","holder","progress","why","session","island","copy","links","urgent","created"}]`. `holder` is `you`, `crew`, or `outside`; `crew` and `outside` need a `session`. `title`, `progress`, and `why` are one line each, up to 80 characters. Without `created`, a ball keeps the date it was first placed. Marks the boss has read are cleared; unread marks are kept, even for balls left out of the list) |
+| `POST /api/balls/mark` | Set or clear a mark (`{"id","mark","note","by"}`; `mark` is `done`, `later`, `stuck`, or empty to clear. When the boss copies a "done" it heard in chat, it sets `by` to `chat`) |
+| `POST /api/balls/relayed` | Mark as read by the boss (`{"marks":[{"id","at"}]}`, with the `at` of each mark as `GET` returned it; a mark changed on the screen after that is not marked read. A read mark can no longer be changed from the screen, and is cleared when the list is replaced) |
+
 **Create islands**: use "＋ 島を作る" (create island) at the end of the island row, type the island name (lowercase letters, digits, `-`) into the blank in the start command, then choose the sign name and a color. Matching the color to your terminal tab color makes sessions easier to find. Right after creating it, type a role name into the notice that appears to copy the full start command, such as `claude -n app@review` (as many as you like, one after another). Click an island's sign to rename it, change its color, or delete it.
 
 **Getting back to a session**: click the character, copy its session name, and open the terminal tab with that name (a browser cannot jump straight to a specific terminal tab).
@@ -130,7 +140,7 @@ Tested with Claude Code 2.1.29x.
 - Editing islands is accepted only from this screen (`127.0.0.1`, `localhost`, or `[::1]` on the same port). Writes sent to your local port from other sites are refused.
 - Reads are answered only when the page is opened as `127.0.0.1`, `localhost`, or `[::1]` (this stops another site from pointing its own hostname at 127.0.0.1 to read conversation excerpts).
 - `-addr` accepts local addresses only. Listening on `0.0.0.0` or a LAN IP requires `-allow-remote`. There is no password, so anyone on the same network can see conversation excerpts. Autostart (`install`) is local only.
-- The screen shows the start of each session's last reply. Be careful when showing your screen to others.
+- The screen shows the start of each session's last reply, and the task and next step of each ball. Be careful when showing your screen to others.
 - This is not an official Anthropic tool.
 
 ## Development
@@ -150,6 +160,8 @@ internal/
   session/           reads running sessions and the last reply from ~/.claude
   island/            reads, checks, and writes islands.json
   boss/              recognizes the boss by name and reads instructions it sent
+  decision/          reads, checks, and writes the decision box (decisions.json)
+  ball/              reads, checks, and writes balls (balls.json), and counts them
   worklog/           today's report (time worked, counted from log timestamps)
   statusline/        the status line, and registering it in settings.json
   autostart/         launchd / systemd / Windows startup

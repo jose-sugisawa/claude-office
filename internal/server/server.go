@@ -1,4 +1,4 @@
-// Package server は、オフィスの画面と API（/api/crew・/api/islands・/api/usage・/api/today・/api/decisions）を手元に出す。
+// Package server は、オフィスの画面と API（/api/crew・/api/islands・/api/usage・/api/today・/api/decisions・/api/balls）を手元に出す。
 // 読むだけの API と、この画面からの書き換えだけを受け付ける（guard・sameOrigin）。
 package server
 
@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jose-sugisawa/claude-office/internal/ball"
 	"github.com/jose-sugisawa/claude-office/internal/claudehome"
 	"github.com/jose-sugisawa/claude-office/internal/decision"
 	"github.com/jose-sugisawa/claude-office/internal/island"
@@ -28,6 +29,7 @@ type Config struct {
 	Home        string // Claude Code の設定ディレクトリ（~/.claude）
 	Islands     string // 島の一覧のファイル（無ければ見本を置く）
 	Decisions   string // 判断箱のファイル（無ければ空の箱）
+	Balls       string // ボールのファイル（無ければ空）
 	Dev         string // 開発用：index.html をこのディレクトリから毎回読む
 	Demo        bool   // 見本のデータで動かす（Claude Code のセッションを読まない）
 	AllowRemote bool   // 127.0.0.1・localhost 以外でも待ち受ける
@@ -56,6 +58,14 @@ func Run(cfg Config, stdout, stderr io.Writer) error {
 		}
 		cfg.Decisions = filepath.Join(dir, claudehome.DecisionsFile)
 		if err := decision.NewStore(cfg.Decisions).PutQuestions(demoQuestions()); err != nil {
+			return err
+		}
+		cfg.Balls = filepath.Join(dir, claudehome.BallsFile)
+		bs := ball.NewStore(cfg.Balls)
+		if err := bs.Put(demoBalls()); err != nil {
+			return err
+		}
+		if err := bs.SetMark("blog-read", ball.Stuck, "どこを直すか決めきれない", ""); err != nil {
 			return err
 		}
 	} else if err := island.Ensure(cfg.Islands, island.Example); err != nil {
@@ -117,6 +127,7 @@ func Handler(cfg Config, w *session.Watcher) http.Handler {
 		writeJSON(rw, islands)
 	})
 	handleDecisions(mux, cfg)
+	handleBalls(mux, cfg)
 	mux.HandleFunc("/api/crew", func(rw http.ResponseWriter, r *http.Request) {
 		if cfg.Demo {
 			writeJSON(rw, demoCrew(time.Now()))
