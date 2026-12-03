@@ -247,19 +247,26 @@ func (s *Store) SetMark(id, mark, note, by string) error {
 }
 
 // MarkRelayed は、ボスが読んだ印に印を付ける。
-func (s *Store) MarkRelayed(ids []string) error {
+// 渡すのは、ボスが読んだ印の id と at（GET で読んだ値）。そのあと画面で付け直された印は、at が違うので読んだことにしない。
+func (s *Store) MarkRelayed(read []Read) error {
 	return s.update(func(f *File) error {
-		for _, id := range ids {
-			if m, ok := f.Marks[id]; ok {
+		for _, r := range read {
+			if m, ok := f.Marks[r.ID]; ok && m.At == r.At {
 				m.Relayed = true
-				f.Marks[id] = m
+				f.Marks[r.ID] = m
 			}
 		}
 		return nil
 	})
 }
 
-// Stats は直近7日（今日を含む）の計測。ボスと日ごとに、その日の最後の印で数える（取り消した・付け直した印は数えない）。
+// Read は、ボスが読んだ印1つ（id と、読んだときの at）。
+type Read struct {
+	ID string `json:"id"`
+	At int64  `json:"at"`
+}
+
+// Stats は直近7日（今日を含む）の計測。ボールごとに最後の印だけを、その印の日に数える（取り消した・付け直した印は、日をまたいでも数えない）。
 func (s *Store) Stats(f File) Stats {
 	now := s.now()
 	loc := now.Location()
@@ -271,33 +278,31 @@ func (s *Store) Stats(f File) Stats {
 		days[i].Date = start.AddDate(0, 0, i).Format("2006-01-02")
 		at[days[i].Date] = i
 	}
-	// その日のうちに付け直したものは、最後の印だけ数える（済んだ→取り消し、は数えない）
-	type key struct{ id, date string }
-	last := map[key]Event{}
-	var order []key
+	last := map[string]Event{}
+	var order []string
 	for _, e := range f.Log {
-		k := key{e.ID, time.UnixMilli(e.At).In(loc).Format("2006-01-02")}
-		if _, ok := at[k.date]; !ok {
-			continue
+		if _, ok := last[e.ID]; !ok {
+			order = append(order, e.ID)
 		}
-		if _, ok := last[k]; !ok {
-			order = append(order, k)
-		}
-		last[k] = e
+		last[e.ID] = e
 	}
 	var waits []int64
-	for _, k := range order {
-		e := last[k]
+	for _, id := range order {
+		e := last[id]
+		i, ok := at[time.UnixMilli(e.At).In(loc).Format("2006-01-02")]
+		if !ok {
+			continue
+		}
 		if e.Mark == Stuck {
-			days[at[k.date]].Stuck++
+			days[i].Stuck++
 		}
 		if e.Mark != Done {
 			continue
 		}
 		if e.By == ByChat {
-			days[at[k.date]].Chat++
+			days[i].Chat++
 		} else {
-			days[at[k.date]].Office++
+			days[i].Office++
 		}
 		if e.Wait > 0 {
 			waits = append(waits, e.Wait)
@@ -391,7 +396,9 @@ func clean(b *Ball) error {
 	if b.Created != "" && !dateRe.MatchString(b.Created) {
 		return fmt.Errorf("%s：created は YYYY-MM-DD です", b.ID)
 	}
-	for _, l := range b.Links {
+	for i := range b.Links {
+		b.Links[i].Label, b.Links[i].URL = strings.TrimSpace(b.Links[i].Label), strings.TrimSpace(b.Links[i].URL)
+		l := b.Links[i]
 		u, err := url.Parse(l.URL)
 		if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
 			return fmt.Errorf("%s：リンク %q は http(s) の URL にしてください", b.ID, l.URL)

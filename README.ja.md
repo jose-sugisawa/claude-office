@@ -114,7 +114,7 @@ claude -n blog@draft
 | `GET /api/balls` | ボール・印・直近7日の計測（画面で済んだ数とチャットで聞いた数・詰まった数・置いてから済んだまでの中央値） |
 | `POST /api/balls` | 一覧を丸ごと置き換える（`[{"id","title","holder","progress","why","session","island","copy","links","urgent","created"}]`。`holder` は `you`（あなた）・`crew`（係）・`outside`（外の返事待ち）。`crew`・`outside` は `session` が要る。`title`・`progress`・`why` は1行で80文字まで。`created` が無ければ最初に置いた日を引き継ぐ。ボスが読んだ印は消え、まだ読んでいない印は一覧から外れても残す） |
 | `POST /api/balls/mark` | 印を付ける・外す（`{"id","mark","note","by"}`。`mark` は `done`・`later`・`stuck`、空なら外す。ボスがチャットで聞いた「済んだ」を写すときは `by` を `chat` に） |
-| `POST /api/balls/relayed` | ボスが読んだ印（`{"ids":[id]}`。読んだ印は画面から変えられない） |
+| `POST /api/balls/relayed` | ボスが読んだ印（`{"marks":[{"id","at"}]}`。`at` は `GET` で読んだ印の値。そのあと画面で付け直された印は読んだことにしない。読んだ印は画面から変えられず、一覧を置き直すと消える） |
 
 **戻り方**：キャラを押して「セッション名をコピー」し、その名前のターミナルのタブを開きます（ブラウザから特定のタブへ直接は飛べません）。
 

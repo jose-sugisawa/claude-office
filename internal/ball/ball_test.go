@@ -14,6 +14,12 @@ func newStore(t *testing.T, now *time.Time) *Store {
 	return s
 }
 
+// relay は、ボスが今の印を読んだことにする。
+func relay(s *Store, id string) {
+	f, _ := s.Load()
+	s.MarkRelayed([]Read{{ID: id, At: f.Marks[id].At}})
+}
+
 func TestPutCheck(t *testing.T) {
 	now := time.Date(2026, 12, 3, 10, 0, 0, 0, time.Local)
 	s := newStore(t, &now)
@@ -93,7 +99,7 @@ func TestMarks(t *testing.T) {
 		t.Error("取り消しても印が残る")
 	}
 	// ボスが読んだら付け直せない
-	s.MarkRelayed([]string{"b"})
+	relay(s, "b")
 	if err := s.SetMark("b", Done, "", ""); err == nil {
 		t.Error("読んだ印を付け直せた")
 	}
@@ -142,7 +148,7 @@ func TestPutKeepsCreatedAndClearsReadMarks(t *testing.T) {
 	s := newStore(t, &now)
 	s.Put([]Ball{{ID: "a", Title: "x", Holder: You}, {ID: "b", Title: "y", Holder: You}})
 	s.SetMark("a", Stuck, "CI が赤", "")
-	s.MarkRelayed([]string{"a"})
+	relay(s, "a")
 	s.SetMark("b", Later, "", "")
 	// 2日後、ボスが created なしで一覧を置き直す（a は why を書き直して残す）
 	now = now.AddDate(0, 0, 2)
@@ -180,5 +186,45 @@ func TestStatsStuckByLastMark(t *testing.T) {
 	f, _ := s.Load()
 	if d := s.Stats(f).Days[6]; d.Stuck != 1 {
 		t.Errorf("詰まった: %d（最後の印で数えて1）", d.Stuck)
+	}
+}
+
+func TestRelayedOnlyTheMarkTheBossRead(t *testing.T) {
+	now := time.Date(2026, 12, 3, 10, 0, 0, 0, time.Local)
+	s := newStore(t, &now)
+	s.Put([]Ball{{ID: "a", Title: "x", Holder: You}})
+	s.SetMark("a", Later, "", "")
+	f, _ := s.Load()
+	read := f.Marks["a"].At // ボスが GET で「あとで」を読む
+	now = now.Add(time.Minute)
+	s.SetMark("a", "", "", "")
+	s.SetMark("a", Stuck, "CI が赤", "") // そのあと人が付け直す
+	s.MarkRelayed([]Read{{ID: "a", At: read}})
+	f, _ = s.Load()
+	if f.Marks["a"].Relayed {
+		t.Error("ボスが読んでいない「詰まった」に読んだ印が付いた")
+	}
+}
+
+func TestStatsUndoNextDay(t *testing.T) {
+	now := time.Date(2026, 12, 2, 23, 59, 0, 0, time.Local)
+	s := newStore(t, &now)
+	s.Put([]Ball{{ID: "a", Title: "x", Holder: You}})
+	s.SetMark("a", Done, "", "")
+	now = now.Add(2 * time.Minute)
+	s.SetMark("a", "", "", "")
+	f, _ := s.Load()
+	for _, d := range s.Stats(f).Days {
+		if d.Office != 0 {
+			t.Errorf("次の日に取り消した済んだが %s に残る", d.Date)
+		}
+	}
+}
+
+func TestLinkLabelSpaces(t *testing.T) {
+	now := time.Date(2026, 12, 3, 10, 0, 0, 0, time.Local)
+	s := newStore(t, &now)
+	if err := s.Put([]Ball{{ID: "a", Title: "x", Holder: You, Links: []Link{{Label: "  ", URL: "https://example.com"}}}}); err == nil {
+		t.Error("空白だけの label が通った")
 	}
 }

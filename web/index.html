@@ -1464,7 +1464,7 @@ const HOLDER_LABEL = { you: 'あなた', crew: '係', outside: '外' };
 const HOLDER_RANK = { you: 0, outside: 1, crew: 2 };
 const MARK_LABEL = { done: '済んだ', later: 'あとで', stuck: '詰まった' };
 const BALL_INK = '#2A1E1A', UNDO_MS = 5000;
-let BALLS = [], MARKS = {}, ballsSig = '', ballsBusy = 0, cardBallId = '', ballCardId = '', stuckFor = '', boardSig = '';
+let BALLS = [], MARKS = {}, ballsSig = '', ballsBusy = 0, ballsSeq = 0, cardBallId = '', ballCardId = '', stuckFor = '', stuckDraft = '', boardSig = '';
 const justDone = new Map(); // 済んだを押したボール → 取り消せる期限。そのあいだホワイトボードに線を引いて残す
 const goneBall = new Map(); // 済んだで名札から跳ねて消えるボール：セッション名（小文字） → { holder, until }
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
@@ -1591,7 +1591,11 @@ function drawBoard(turn, sleep, now) {
     el('span', 'ago', row).textContent = r.stuck ? '詰まった' : r.ago;
     row.addEventListener('click', () => openBall(r.id));
   });
-  if (focused) boardEl.querySelector(`[data-k="${CSS.escape(focused)}"]`)?.focus();
+  if (focused) {
+    // 済んだで行が「取り消す」に、取り消すで「取り消す」が行に入れ替わっても、同じボールにフォーカスを残す
+    const id = focused.slice(2), other = focused.startsWith('b:') ? 'u:' + id : focused.startsWith('u:') ? 'b:' + id : '';
+    (boardEl.querySelector(`[data-k="${CSS.escape(focused)}"]`) || (other && boardEl.querySelector(`[data-k="${CSS.escape(other)}"]`)))?.focus();
+  }
 }
 // ボールの行・カードの箱で押すキー（D 済んだ・L あとで・S 詰まった・C コピー）。打っている欄の中では効かない
 function ballKey(e, id) {
@@ -1635,7 +1639,8 @@ function fillBallCard() {
   const box = card.querySelector('.ballonly');
   const isl = ballIsland(b);
   box.querySelector('.meta b').style.background = isl ? isl.color : '#9AA0B2';
-  box.querySelector('.where').textContent = (isl ? isl.label + '・' : '') + (b.session ? b.session + '（いまは動いていません）' : 'セッションにつながらない手作業');
+  const running = b.session && lastList.some(m => sameSession(b, m.name));
+  box.querySelector('.where').textContent = (isl ? isl.label + '・' : '') + (!b.session ? 'セッションにつながらない手作業' : b.session + (running ? '' : '（いまは動いていません）'));
   const open = box.querySelector('.open');
   open.hidden = !b.session;
   open.onclick = () => copyText(b.session, b.session + ' をコピーしました。ターミナルでこの名前のタブを開いてください');
@@ -1675,14 +1680,17 @@ function fillBalls(box, list, selId) {
   if (stuckFor === b.id && !k) {
     const row = el('div', 'stuckin', box);
     const inp = el('input', '', row); inp.type = 'text'; inp.maxLength = 200; inp.placeholder = 'ひとこと（空でも入ります）'; inp.setAttribute('aria-label', '詰まった理由');
-    const send = () => { stuckFor = ''; markBall(b.id, 'stuck', inp.value); };
+    // 一覧が置き直されて箱を作り直しても、書きかけは残す
+    inp.value = stuckDraft;
+    inp.addEventListener('input', () => { stuckDraft = inp.value; });
+    const send = () => { stuckFor = ''; stuckDraft = ''; markBall(b.id, 'stuck', inp.value); };
     btn(row, 'primary', '入れる', send);
     btn(row, 'ghost', 'やめる', () => { stuckFor = ''; refill(b.id); });
     inp.addEventListener('keydown', e => {
       if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); send(); }
       if (e.key === 'Escape') { e.stopPropagation(); stuckFor = ''; refill(b.id); }
     });
-    setTimeout(() => inp.focus(), 0);
+    setTimeout(() => { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); }, 0);
   } else {
     const acts = el('div', 'bacts', box);
     if (!k?.relayed) {
@@ -1700,7 +1708,8 @@ function fillBalls(box, list, selId) {
   if (rest.length) {
     const ul = el('ul', 'others', box);
     rest.forEach(x => {
-      const o = btn(el('li', '', ul), '', '', () => { cardBallId = x.id; if (ballCardId) ballCardId = x.id; stuckFor = ''; refill(x.id); });
+      // ボールだけのカードからは openBall で開き直す（動いているセッションのボールなら、その人のカードへ）
+      const o = btn(el('li', '', ul), '', '', () => { stuckFor = ''; if (ballCardId) { openBall(x.id); return; } cardBallId = x.id; refill(x.id); });
       o.insertAdjacentHTML('beforeend', ballSvg(x.holder));
       el('span', '', o).textContent = x.title;
       const mk = markOf(x);
@@ -1714,6 +1723,7 @@ card.addEventListener('keydown', e => {
   if (box && box.dataset.id) ballKey(e, box.dataset.id);
 });
 function askStuck(id) {
+  if (stuckFor !== id) stuckDraft = '';
   stuckFor = id;
   card.querySelectorAll('.balls').forEach(x => { x.dataset.sig = ''; });
   redrawBalls();
@@ -1737,6 +1747,7 @@ function markBall(id, mark, note) {
   else justDone.delete(id);
   redrawBalls();
   const mine = MARKS[id];
+  ballsSeq++;
   ballsBusy++;
   const run = (markQueue.get(id) || Promise.resolve()).then(async () => {
     const r = await fetch('/api/balls/mark', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, mark, note: note || '' }) });
@@ -1761,11 +1772,12 @@ function markBall(id, mark, note) {
 // 読み直す。印を送っている途中は、古い中身で画面を戻さないように読まない
 async function loadBalls() {
   if (ballsBusy) return;
+  const seq = ++ballsSeq; // あとから始めた読み込みや印の送信があれば、この応答は古いので使わない
   try {
     const r = await fetch('/api/balls', { cache: 'no-store' });
-    if (!r.ok || ballsBusy) return;
+    if (!r.ok || ballsBusy || seq !== ballsSeq) return;
     const j = await r.json();
-    if (ballsBusy) return;
+    if (ballsBusy || seq !== ballsSeq) return;
     const sig = JSON.stringify([j.balls, j.marks]);
     if (sig === ballsSig) return;
     ballsSig = sig;

@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -182,6 +183,7 @@ func TestBallsAPI(t *testing.T) {
 		Balls []struct{ ID string }
 		Marks map[string]struct {
 			Mark, By string
+			At       int64
 			Relayed  bool
 		}
 		Stats struct{ Days []struct{ Office, Chat int } }
@@ -198,7 +200,7 @@ func TestBallsAPI(t *testing.T) {
 	if rec := do("PUT", "/api/balls", "", list); rec.Code != 405 {
 		t.Errorf("PUT が %d", rec.Code)
 	}
-	if rec := do("POST", "/api/balls/relayed", "", `{"ids":["app-1"]}`); rec.Code != 204 {
+	if rec := do("POST", "/api/balls/relayed", "", fmt.Sprintf(`{"marks":[{"id":"app-1","at":%d}]}`, got.Marks["app-1"].At)); rec.Code != 204 {
 		t.Errorf("読んだ印: %d", rec.Code)
 	}
 	if rec := do("POST", "/api/balls/mark", "http://127.0.0.1:7777", `{"id":"app-1","mark":""}`); rec.Code != 400 {

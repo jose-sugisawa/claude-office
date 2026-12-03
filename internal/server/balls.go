@@ -13,7 +13,7 @@ import (
 //	GET  /api/balls          ボール・印・計測（直近7日）
 //	POST /api/balls          一覧を丸ごと置き換える（ボスが curl で）  本文: [Ball]
 //	POST /api/balls/mark     印を付ける・外す（画面から。ボスがチャットで聞いた分は by: "chat"）  本文: {id, mark, note, by}
-//	POST /api/balls/relayed  ボスが読んだ印  本文: {ids: [id]}
+//	POST /api/balls/relayed  ボスが読んだ印  本文: {marks: [{id, at}]}（at は GET で読んだ印の at）
 //
 // 書き換えは、ほかのサイトのページから送られたものを断る（sameOrigin）。
 func handleBalls(mux *http.ServeMux, cfg Config) {
@@ -77,11 +77,11 @@ func handleBalls(mux *http.ServeMux, cfg Config) {
 		return store.SetMark(in.ID, in.Mark, in.Note, in.By)
 	})
 	post("/api/balls/relayed", 64<<10, func(r *http.Request) error {
-		var in struct{ IDs []string }
+		var in struct{ Marks []ball.Read }
 		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
 			return err
 		}
-		return store.MarkRelayed(in.IDs)
+		return store.MarkRelayed(in.Marks)
 	})
 }
 
