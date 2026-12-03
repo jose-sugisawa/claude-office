@@ -197,6 +197,9 @@ func TestBallsAPI(t *testing.T) {
 	if d := got.Stats.Days[len(got.Stats.Days)-1]; d.Office != 1 || d.Chat != 1 {
 		t.Errorf("計測: %+v", d)
 	}
+	if rec := do("POST", "/api/balls", "", "null"); rec.Code != 400 {
+		t.Errorf("null で一覧が消えた: %d", rec.Code)
+	}
 	if rec := do("PUT", "/api/balls", "", list); rec.Code != 405 {
 		t.Errorf("PUT が %d", rec.Code)
 	}

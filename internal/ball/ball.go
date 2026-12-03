@@ -374,6 +374,9 @@ func clean(b *Ball) error {
 		return fmt.Errorf("%s：title（タスク）が要ります", b.ID)
 	}
 	for name, v := range map[string]string{"title": b.Title, "progress": b.Progress, "why": b.Why} {
+		if strings.ContainsAny(v, "\r\n") {
+			return fmt.Errorf("%s：%s は1行にしてください（改行なし）", b.ID, name)
+		}
 		if utf8.RuneCountInString(v) > maxLine {
 			return fmt.Errorf("%s：%s は %d 文字までです（画面の1行に収まる長さ）", b.ID, name, maxLine)
 		}
@@ -393,7 +396,7 @@ func clean(b *Ball) error {
 	if utf8.RuneCountInString(b.Copy) > maxCopy {
 		return fmt.Errorf("%s：copy は %d 文字までです", b.ID, maxCopy)
 	}
-	if b.Created != "" && !dateRe.MatchString(b.Created) {
+	if _, err := time.Parse("2006-01-02", b.Created); b.Created != "" && (!dateRe.MatchString(b.Created) || err != nil) {
 		return fmt.Errorf("%s：created は YYYY-MM-DD です", b.ID)
 	}
 	for i := range b.Links {

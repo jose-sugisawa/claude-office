@@ -35,6 +35,8 @@ func TestPutCheck(t *testing.T) {
 		{"link", []Ball{{ID: "a", Title: "x", Holder: You, Links: []Link{{Label: "x", URL: "javascript:alert(1)"}}}}, "http"},
 		{"date", []Ball{{ID: "a", Title: "x", Holder: You, Created: "12/03"}}, "YYYY"},
 		{"dup", []Ball{{ID: "a", Title: "x", Holder: You}, {ID: "a", Title: "y", Holder: You}}, "2つ"},
+		{"newline", []Ball{{ID: "a", Title: "x\ny", Holder: You}}, "1行"},
+		{"no-such-date", []Ball{{ID: "a", Title: "x", Holder: You, Created: "2026-02-31"}}, "YYYY"},
 		{"crew-no-session", []Ball{{ID: "a", Title: "x", Holder: Crew}}, "session"},
 	}
 	for _, c := range bad {

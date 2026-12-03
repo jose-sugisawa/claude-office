@@ -1601,12 +1601,13 @@ function drawBoard(turn, sleep, now) {
 function ballKey(e, id) {
   if (e.metaKey || e.ctrlKey || e.altKey || e.isComposing || e.target.matches('input,textarea')) return;
   const b = BALLS.find(x => x.id === id);
-  if (!b || markOf(b)?.relayed) return;
+  if (!b) return;
   const k = e.key.toLowerCase();
+  if (k === 'c' && b.copy) { copyText(b.copy, 'コピーしました'); e.preventDefault(); return; }
+  if (markOf(b)?.relayed) return;
   if (k === 'd' && !isDone(b)) markBall(id, 'done');
   else if (k === 'l' && !markOf(b)) markBall(id, 'later');
   else if (k === 's' && !markOf(b)) { openBall(id); askStuck(id); }
-  else if (k === 'c' && b.copy) copyText(b.copy, 'コピーしました');
   else return;
   e.preventDefault();
 }
@@ -1645,7 +1646,7 @@ function fillBallCard() {
   open.hidden = !b.session;
   open.onclick = () => copyText(b.session, b.session + ' をコピーしました。ターミナルでこの名前のタブを開いてください');
   // 残りは、ホワイトボードと同じあなたのボール
-  const list = yourBalls(Date.now()).filter(x => !isDone(x));
+  const list = BALLS.filter(x => x.holder === 'you' && (!isDone(x) || !markOf(x).relayed));
   fillBalls(box.querySelector('.balls'), list.includes(b) ? list : [b, ...list], b.id);
 }
 // カードのボールの箱。list のうち selId を3行で、残りを1行ずつ
@@ -1720,7 +1721,7 @@ function fillBalls(box, list, selId) {
 card.querySelector('.ballonly .close').addEventListener('click', closeBallCard);
 card.addEventListener('keydown', e => {
   const box = e.target.closest?.('.balls');
-  if (box && box.dataset.id) ballKey(e, box.dataset.id);
+  if (box && box.dataset.id && !e.target.closest('.others')) ballKey(e, box.dataset.id);
 });
 function askStuck(id) {
   if (stuckFor !== id) stuckDraft = '';
@@ -1736,6 +1737,7 @@ function markBall(id, mark, note) {
   const b = BALLS.find(x => x.id === id);
   if (!b) return;
   const prev = MARKS[id];
+  for (const [k, g] of goneBall) if (Date.now() >= g.until) goneBall.delete(k);
   if (mark === 'done' && b.session) {
     const p = plateOf(b.session);
     if (p) goneBall.set(b.session.toLowerCase(), { holder: p.holder, until: Date.now() + 900 });

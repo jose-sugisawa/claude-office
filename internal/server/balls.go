@@ -51,6 +51,10 @@ func handleBalls(mux *http.ServeMux, cfg Config) {
 				http.Error(rw, err.Error(), http.StatusBadRequest)
 				return
 			}
+			if in == nil { // null で全部消えないように。空にするときは [] を送る
+				http.Error(rw, "本文はボールの配列です（全部消すなら [] を送ってください）", http.StatusBadRequest)
+				return
+			}
 			if err := store.Put(in); err != nil {
 				http.Error(rw, err.Error(), http.StatusBadRequest)
 				return
