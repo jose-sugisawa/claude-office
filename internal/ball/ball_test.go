@@ -28,7 +28,8 @@ func TestPutCheck(t *testing.T) {
 		{"long", []Ball{{ID: "a", Title: strings.Repeat("あ", 81), Holder: You}}, "80"},
 		{"link", []Ball{{ID: "a", Title: "x", Holder: You, Links: []Link{{Label: "x", URL: "javascript:alert(1)"}}}}, "http"},
 		{"date", []Ball{{ID: "a", Title: "x", Holder: You, Created: "12/03"}}, "YYYY"},
-		{"dup", []Ball{{ID: "a", Title: "x", Holder: You}, {ID: "a", Title: "y", Holder: Crew}}, "2つ"},
+		{"dup", []Ball{{ID: "a", Title: "x", Holder: You}, {ID: "a", Title: "y", Holder: You}}, "2つ"},
+		{"crew-no-session", []Ball{{ID: "a", Title: "x", Holder: Crew}}, "session"},
 	}
 	for _, c := range bad {
 		if err := s.Put(c.in); err == nil || !strings.Contains(err.Error(), c.want) {
@@ -62,7 +63,7 @@ func TestLoadOrder(t *testing.T) {
 func TestMarks(t *testing.T) {
 	now := time.Date(2026, 12, 3, 10, 0, 0, 0, time.Local)
 	s := newStore(t, &now)
-	s.Put([]Ball{{ID: "a", Title: "x", Holder: You}, {ID: "b", Title: "y", Holder: Crew}})
+	s.Put([]Ball{{ID: "a", Title: "x", Holder: You}, {ID: "b", Title: "y", Holder: Crew, Session: "app@api"}})
 	if err := s.SetMark("zzz", Done, "", ""); err == nil {
 		t.Error("無いボールに印が付いた")
 	}
@@ -116,7 +117,7 @@ func TestMarks(t *testing.T) {
 func TestStats(t *testing.T) {
 	now := time.Date(2026, 12, 3, 10, 0, 0, 0, time.Local)
 	s := newStore(t, &now)
-	s.Put([]Ball{{ID: "a", Title: "x", Holder: You}, {ID: "b", Title: "y", Holder: You}, {ID: "c", Title: "z", Holder: Crew}, {ID: "d", Title: "w", Holder: You}})
+	s.Put([]Ball{{ID: "a", Title: "x", Holder: You}, {ID: "b", Title: "y", Holder: You}, {ID: "c", Title: "z", Holder: Crew, Session: "app@api"}, {ID: "d", Title: "w", Holder: You}})
 	now = now.Add(10 * time.Minute)
 	s.SetMark("a", Done, "", "")     // 画面で済んだ
 	s.SetMark("b", Done, "", ByChat) // チャットで聞いた
@@ -133,5 +134,51 @@ func TestStats(t *testing.T) {
 	}
 	if st.MedianDoneMin != 10 {
 		t.Errorf("中央値: %d", st.MedianDoneMin)
+	}
+}
+
+func TestPutKeepsCreatedAndClearsReadMarks(t *testing.T) {
+	now := time.Date(2026, 12, 1, 10, 0, 0, 0, time.Local)
+	s := newStore(t, &now)
+	s.Put([]Ball{{ID: "a", Title: "x", Holder: You}, {ID: "b", Title: "y", Holder: You}})
+	s.SetMark("a", Stuck, "CI が赤", "")
+	s.MarkRelayed([]string{"a"})
+	s.SetMark("b", Later, "", "")
+	// 2日後、ボスが created なしで一覧を置き直す（a は why を書き直して残す）
+	now = now.AddDate(0, 0, 2)
+	if err := s.Put([]Ball{{ID: "a", Title: "x", Holder: You, Why: "直し方が分かった"}, {ID: "b", Title: "y", Holder: You}, {ID: "c", Title: "z", Holder: You}}); err != nil {
+		t.Fatal(err)
+	}
+	f, _ := s.Load()
+	got := map[string]string{}
+	for _, b := range f.Balls {
+		got[b.ID] = b.Created
+	}
+	if got["a"] != "2026-12-01" || got["c"] != "2026-12-03" {
+		t.Errorf("置いた日: %v", got)
+	}
+	if _, ok := f.Marks["a"]; ok {
+		t.Error("ボスが読んだ印が、置き直したあとも残る")
+	}
+	if f.Marks["b"].Mark != Later {
+		t.Error("まだ読んでいない印が消えた")
+	}
+	if err := s.SetMark("a", Done, "", ""); err != nil {
+		t.Errorf("置き直したあとに済んだを付けられない: %v", err)
+	}
+}
+
+func TestStatsStuckByLastMark(t *testing.T) {
+	now := time.Date(2026, 12, 3, 10, 0, 0, 0, time.Local)
+	s := newStore(t, &now)
+	s.Put([]Ball{{ID: "a", Title: "x", Holder: You}, {ID: "b", Title: "y", Holder: You}})
+	s.SetMark("a", Stuck, "", "")
+	s.SetMark("a", "", "", "")
+	s.SetMark("a", Stuck, "", "")
+	s.SetMark("b", Stuck, "", "")
+	s.SetMark("b", "", "", "")
+	f, _ := s.Load()
+	if d := s.Stats(f).Days[6]; d.Stuck != 1 {
+		t.Errorf("詰まった: %d（最後の印で数えて1）", d.Stuck)
 	}
 }

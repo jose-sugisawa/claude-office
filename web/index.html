@@ -1615,6 +1615,7 @@ function openBall(id) {
   const b = BALLS.find(x => x.id === id);
   if (!b) return;
   const m = b.session && lastList.find(x => sameSession(b, x.name) && !x.boss);
+  if (card.dataset.mode === 'island') closeIsland();
   cardBallId = id;
   if (m) {
     ballCardId = '';
@@ -1719,7 +1720,9 @@ function askStuck(id) {
 }
 function redrawBalls() { render(lastMembers, Date.now()); }
 // 印を付ける・外す（mark が空なら取り消し）。先に画面を変え、送れなかったら戻す
-async function markBall(id, mark, note) {
+// 同じボールの印は1つずつ順に送る（済んだ→取り消すを続けて押しても、サーバーで順が入れ替わらないように）
+const markQueue = new Map();
+function markBall(id, mark, note) {
   const b = BALLS.find(x => x.id === id);
   if (!b) return;
   const prev = MARKS[id];
@@ -1733,18 +1736,27 @@ async function markBall(id, mark, note) {
   if (mark === 'done') { justDone.set(id, Date.now() + UNDO_MS); setTimeout(redrawBalls, 950); setTimeout(redrawBalls, UNDO_MS + 50); }
   else justDone.delete(id);
   redrawBalls();
+  const mine = MARKS[id];
   ballsBusy++;
-  try {
+  const run = (markQueue.get(id) || Promise.resolve()).then(async () => {
     const r = await fetch('/api/balls/mark', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, mark, note: note || '' }) });
     if (!r.ok) throw new Error(await r.text());
-  } catch (e) {
+  });
+  const tail = run.catch(() => {});
+  markQueue.set(id, tail);
+  run.catch(e => {
+    // あとから押した印で画面が変わっていたら、そちらを残す
+    if (MARKS[id] !== mine) return;
     MARKS = { ...MARKS };
     if (prev) MARKS[id] = prev; else delete MARKS[id];
     justDone.delete(id);
     copyToast('残せませんでした：' + (e.message || '').trim());
     redrawBalls();
-  } finally { ballsBusy--; }
-  loadBalls();
+  }).finally(() => {
+    ballsBusy--;
+    if (markQueue.get(id) === tail) markQueue.delete(id);
+    if (!ballsBusy) loadBalls();
+  });
 }
 // 読み直す。印を送っている途中は、古い中身で画面を戻さないように読まない
 async function loadBalls() {

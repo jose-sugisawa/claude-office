@@ -112,7 +112,7 @@
 | API | すること |
 |---|---|
 | `GET /api/balls` | `{balls, marks, stats}`。balls は並べた順 |
-| `POST /api/balls` | 一覧を**丸ごと置き換える**（ボスが）。本文 `[Ball]`。一覧から外れたボールの、まだ伝えていない印は残す（ボスが読み落とさないように） |
+| `POST /api/balls` | 一覧を**丸ごと置き換える**（ボスが）。本文 `[Ball]`。ボスが読んだ印は消す（残すと付け直せない）。まだ読んでいない印は、一覧から外れても残す（読み落とさないように）。`created` が無いボールは最初に置いた日を引き継ぐ。`crew`・`outside` のボールは `session` が要る（ホワイトボードに出るのは `you` だけなので） |
 | `POST /api/balls/mark` | 印を付ける・外す。本文 `{id, mark, note, by}`。`mark` は `done`・`later`・`stuck`・空（取り消し）。`by` は省けば `office`、ボスがチャットで聞いたことを写すときは `chat` |
 | `POST /api/balls/relayed` | ボスが読んだ印。本文 `{ids: [id]}` |
 

@@ -112,7 +112,7 @@ claude -n blog@draft
 | Endpoint | What it does |
 |---|---|
 | `GET /api/balls` | Balls, marks, and stats for the last 7 days (done on this screen vs. done reported in chat, stuck, and the median time from placed to done) |
-| `POST /api/balls` | Replace the whole list (`[{"id","title","holder","progress","why","session","island","copy","links","urgent","created"}]`. `holder` is `you`, `crew`, or `outside`. `title`, `progress`, and `why` are one line each, up to 80 characters. Unread marks of balls left out of the list are kept) |
+| `POST /api/balls` | Replace the whole list (`[{"id","title","holder","progress","why","session","island","copy","links","urgent","created"}]`. `holder` is `you`, `crew`, or `outside`; `crew` and `outside` need a `session`. `title`, `progress`, and `why` are one line each, up to 80 characters. Without `created`, a ball keeps the date it was first placed. Marks the boss has read are cleared; unread marks are kept, even for balls left out of the list) |
 | `POST /api/balls/mark` | Set or clear a mark (`{"id","mark","note","by"}`; `mark` is `done`, `later`, `stuck`, or empty to clear. When the boss copies a "done" it heard in chat, it sets `by` to `chat`) |
 | `POST /api/balls/relayed` | Mark as read by the boss (`{"ids":[id]}`; a read mark can no longer be changed from the screen) |
 

@@ -33,6 +33,13 @@ func handleBalls(mux *http.ServeMux, cfg Config) {
 		})
 	}
 	mux.HandleFunc("/api/balls", func(rw http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case http.MethodGet, http.MethodHead, http.MethodPost:
+		default:
+			rw.Header().Set("Allow", "GET, HEAD, POST")
+			http.Error(rw, "GET か POST だけです", http.StatusMethodNotAllowed)
+			return
+		}
 		if r.Method == http.MethodPost {
 			if !sameOrigin(r, cfg.Addr) {
 				http.Error(rw, "このページからの POST だけ受け付けます", http.StatusForbidden)

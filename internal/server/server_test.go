@@ -157,7 +157,7 @@ func TestBallsAPI(t *testing.T) {
 		return rec
 	}
 	// ボス（curl。Origin なし）が一覧を置く。ほかのサイトからは置けない
-	list := `[{"id":"app-1","title":"PR を出す","holder":"you","session":"app@review"},{"id":"app-2","title":"API","holder":"crew"}]`
+	list := `[{"id":"app-1","title":"PR を出す","holder":"you","session":"app@review"},{"id":"app-2","title":"API","holder":"crew","session":"app@api"}]`
 	if rec := do("POST", "/api/balls", "https://evil.example", list); rec.Code != 403 {
 		t.Errorf("ほかのサイトから置けた: %d", rec.Code)
 	}
@@ -194,6 +194,9 @@ func TestBallsAPI(t *testing.T) {
 	}
 	if d := got.Stats.Days[len(got.Stats.Days)-1]; d.Office != 1 || d.Chat != 1 {
 		t.Errorf("計測: %+v", d)
+	}
+	if rec := do("PUT", "/api/balls", "", list); rec.Code != 405 {
+		t.Errorf("PUT が %d", rec.Code)
 	}
 	if rec := do("POST", "/api/balls/relayed", "", `{"ids":["app-1"]}`); rec.Code != 204 {
 		t.Errorf("読んだ印: %d", rec.Code)

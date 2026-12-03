@@ -144,12 +144,12 @@ func (s *Store) Load() (File, error) {
 	return f, nil
 }
 
-// Put は一覧を丸ごと置き換える。一覧から外れたボールの、ボスがまだ読んでいない印は残す（読み落とさないように）。
+// Put は一覧を丸ごと置き換える。ボスが読んだ印は、新しい一覧で片づいたものとして消す（残すと付け直せなくなる）。
+// ボスがまだ読んでいない印は、一覧から外れても残す（読み落とさないように）。created が無いボールは、前に置いた日を引き継ぐ。
 func (s *Store) Put(in []Ball) error {
 	if len(in) > maxBalls {
 		return fmt.Errorf("ボールは %d 個までです", maxBalls)
 	}
-	today := s.now().Format("2006-01-02")
 	ids := map[string]bool{}
 	for i := range in {
 		if err := clean(&in[i]); err != nil {
@@ -159,18 +159,32 @@ func (s *Store) Put(in []Ball) error {
 			return fmt.Errorf("id %q が2つあります", in[i].ID)
 		}
 		ids[in[i].ID] = true
-		if in[i].Created == "" {
-			in[i].Created = today
-		}
 	}
 	if in == nil {
 		in = []Ball{}
 	}
 	now := s.now().UnixMilli()
 	return s.update(func(f *File) error {
+		before := map[string]string{}
+		for _, b := range f.Balls {
+			before[b.ID] = b.Created
+		}
+		for i := range in {
+			if in[i].Created != "" {
+				continue
+			}
+			switch {
+			case before[in[i].ID] != "":
+				in[i].Created = before[in[i].ID]
+			case f.Seen[in[i].ID] > 0:
+				in[i].Created = time.UnixMilli(f.Seen[in[i].ID]).In(s.now().Location()).Format("2006-01-02")
+			default:
+				in[i].Created = s.now().Format("2006-01-02")
+			}
+		}
 		f.Balls = in
 		for id, m := range f.Marks {
-			if !ids[id] && m.Relayed {
+			if m.Relayed {
 				delete(f.Marks, id)
 			}
 		}
@@ -245,7 +259,7 @@ func (s *Store) MarkRelayed(ids []string) error {
 	})
 }
 
-// Stats は直近7日（今日を含む）の計測。取り消した印は数えない（その日の最後の印で数える）。
+// Stats は直近7日（今日を含む）の計測。ボスと日ごとに、その日の最後の印で数える（取り消した・付け直した印は数えない）。
 func (s *Store) Stats(f File) Stats {
 	now := s.now()
 	loc := now.Location()
@@ -270,13 +284,13 @@ func (s *Store) Stats(f File) Stats {
 			order = append(order, k)
 		}
 		last[k] = e
-		if e.Mark == Stuck {
-			days[at[k.date]].Stuck++
-		}
 	}
 	var waits []int64
 	for _, k := range order {
 		e := last[k]
+		if e.Mark == Stuck {
+			days[at[k.date]].Stuck++
+		}
 		if e.Mark != Done {
 			continue
 		}
@@ -360,7 +374,11 @@ func clean(b *Ball) error {
 		}
 	}
 	switch b.Holder {
-	case You, Crew, Outside:
+	case You:
+	case Crew, Outside:
+		if b.Session == "" { // ホワイトボードに出るのは you だけ。session が無いと画面のどこにも出ない
+			return fmt.Errorf("%s：holder が crew・outside のボールは session が要ります（名札に出すため）", b.ID)
+		}
 	default:
 		return fmt.Errorf("%s：holder は you・crew・outside のどれかです", b.ID)
 	}
