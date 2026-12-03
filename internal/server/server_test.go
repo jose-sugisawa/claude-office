@@ -1,6 +1,7 @@
 package server
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -137,5 +138,67 @@ func TestDecisionsAPI(t *testing.T) {
 		if !strings.Contains(strings.ReplaceAll(got, " ", ""), strings.ReplaceAll(want, " ", "")) {
 			t.Errorf("箱に %s が無い: %s", want, got)
 		}
+	}
+}
+
+func TestBallsAPI(t *testing.T) {
+	dir := t.TempDir()
+	cfg := Config{Addr: "127.0.0.1:7777", Islands: filepath.Join(dir, "islands.json"), Decisions: filepath.Join(dir, "decisions.json"), Balls: filepath.Join(dir, "balls.json"), Demo: true}
+	os.WriteFile(cfg.Islands, demoIslands, 0o644)
+	h := Handler(cfg, nil)
+	do := func(method, path, origin, body string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(method, path, strings.NewReader(body))
+		r.Host = "127.0.0.1:7777"
+		if origin != "" {
+			r.Header.Set("Origin", origin)
+		}
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, r)
+		return rec
+	}
+	// ボス（curl。Origin なし）が一覧を置く。ほかのサイトからは置けない
+	list := `[{"id":"app-1","title":"PR を出す","holder":"you","session":"app@review"},{"id":"app-2","title":"API","holder":"crew"}]`
+	if rec := do("POST", "/api/balls", "https://evil.example", list); rec.Code != 403 {
+		t.Errorf("ほかのサイトから置けた: %d", rec.Code)
+	}
+	if rec := do("POST", "/api/balls", "", list); rec.Code != 204 {
+		t.Fatalf("置けない: %d %s", rec.Code, rec.Body)
+	}
+	if rec := do("POST", "/api/balls", "", `[{"id":"x","title":"t","holder":"boss"}]`); rec.Code != 400 {
+		t.Errorf("知らない holder が %d", rec.Code)
+	}
+	// 画面から印を付ける。ほかのサイトからは付けられない
+	if rec := do("POST", "/api/balls/mark", "https://evil.example", `{"id":"app-1","mark":"done"}`); rec.Code != 403 {
+		t.Errorf("ほかのサイトから印が付いた: %d", rec.Code)
+	}
+	if rec := do("POST", "/api/balls/mark", "http://127.0.0.1:7777", `{"id":"app-1","mark":"done"}`); rec.Code != 204 {
+		t.Errorf("印が付かない: %d %s", rec.Code, rec.Body)
+	}
+	if rec := do("POST", "/api/balls/mark", "", `{"id":"app-2","mark":"done","by":"chat"}`); rec.Code != 204 {
+		t.Errorf("ボスが写せない: %d %s", rec.Code, rec.Body)
+	}
+	rec := do("GET", "/api/balls", "", "")
+	var got struct {
+		Balls []struct{ ID string }
+		Marks map[string]struct {
+			Mark, By string
+			Relayed  bool
+		}
+		Stats struct{ Days []struct{ Office, Chat int } }
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatal(err, rec.Body)
+	}
+	if len(got.Balls) != 2 || got.Marks["app-1"].Mark != "done" || got.Marks["app-2"].By != "chat" {
+		t.Errorf("中身: %+v", got)
+	}
+	if d := got.Stats.Days[len(got.Stats.Days)-1]; d.Office != 1 || d.Chat != 1 {
+		t.Errorf("計測: %+v", d)
+	}
+	if rec := do("POST", "/api/balls/relayed", "", `{"ids":["app-1"]}`); rec.Code != 204 {
+		t.Errorf("読んだ印: %d", rec.Code)
+	}
+	if rec := do("POST", "/api/balls/mark", "http://127.0.0.1:7777", `{"id":"app-1","mark":""}`); rec.Code != 400 {
+		t.Errorf("読んだあとに取り消せた: %d", rec.Code)
 	}
 }

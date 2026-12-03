@@ -28,6 +28,7 @@ func Office(root string) string { return filepath.Join(root, "office") }
 const (
 	IslandsFile   = "islands.json"   // 島の一覧
 	DecisionsFile = "decisions.json" // 判断箱（ボスが問いを置き、人が答える）
+	BallsFile     = "balls.json"     // ボール（ボスがタスクの一覧を置き、人が済んだ・あとで・詰まったを付ける）
 	UsageFile     = "usage.json"     // 使用量の枠（statusline が Claude Code の rate_limits をそのまま書く。全セッション共通）
 )
 
