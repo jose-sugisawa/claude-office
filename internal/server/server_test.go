@@ -209,4 +209,31 @@ func TestBallsAPI(t *testing.T) {
 	if rec := do("POST", "/api/balls/mark", "http://127.0.0.1:7777", `{"id":"app-1","mark":""}`); rec.Code != 400 {
 		t.Errorf("読んだあとに取り消せた: %d", rec.Code)
 	}
+	// ボールのページを開いた記録（id は空）。ほかのサイトからは残せない。id があれば印として断る
+	if rec := do("POST", "/api/balls/mark", "https://evil.example", `{"mark":"open"}`); rec.Code != 403 {
+		t.Errorf("ほかのサイトから開いた記録: %d", rec.Code)
+	}
+	if rec := do("POST", "/api/balls/mark", "http://127.0.0.1:7777", `{"mark":"open"}`); rec.Code != 204 {
+		t.Errorf("開いた記録: %d %s", rec.Code, rec.Body)
+	}
+	if rec := do("POST", "/api/balls/mark", "http://127.0.0.1:7777", `{"id":"app-2","mark":"open"}`); rec.Code != 400 {
+		t.Errorf("open がボールの印になった: %d", rec.Code)
+	}
+	var st struct {
+		Stats struct {
+			Days     []struct{ PageOpens int }
+			WeekDone int
+		}
+	}
+	json.Unmarshal(do("GET", "/api/balls", "", "").Body.Bytes(), &st)
+	if st.Stats.Days[len(st.Stats.Days)-1].PageOpens != 1 {
+		t.Errorf("開いた回数: %+v", st.Stats)
+	}
+	// 段と次の一手を置ける。段がそろっていなければ断る
+	if rec := do("POST", "/api/balls", "", `[{"id":"a","title":"t","holder":"you","step":4,"steps":5,"stepLabel":"レビュー","next":"出す"}]`); rec.Code != 204 {
+		t.Errorf("段を置けない: %d %s", rec.Code, rec.Body)
+	}
+	if rec := do("POST", "/api/balls", "", `[{"id":"a","title":"t","holder":"you","step":4}]`); rec.Code != 400 {
+		t.Errorf("steps の無い step: %d", rec.Code)
+	}
 }

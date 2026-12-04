@@ -33,11 +33,15 @@ const (
 	Stuck = "stuck" // 詰まった
 )
 
-// 印を付けた場所。office は画面、chat はボスがチャットで聞いた分を写したもの。
+// 印を付けた場所。office は画面（オフィス）、page はボールのページ、chat はボスがチャットで聞いた分を写したもの。
 const (
 	ByOffice = "office"
+	ByPage   = "page"
 	ByChat   = "chat"
 )
+
+// Open はボールのページを開いた記録（ボールの印ではない）。計測の log にだけ残す。
+const Open = "open"
 
 // Link はボールに添えるリンク。http(s) だけ。
 type Link struct {
@@ -51,13 +55,18 @@ type Ball struct {
 	Title    string `json:"title"`              // タスク
 	Holder   string `json:"holder"`             // you・crew・outside
 	Progress string `json:"progress,omitempty"` // どこまで
-	Why      string `json:"why,omitempty"`      // なぜ止まっている・次の一手
-	Session  string `json:"session,omitempty"`  // つながるセッション名（無ければ手作業）
-	Island   string `json:"island,omitempty"`   // 島の呼び名（無ければ session から）
-	Copy     string `json:"copy,omitempty"`     // ［コピー］で写す文字
-	Links    []Link `json:"links,omitempty"`
-	Urgent   bool   `json:"urgent,omitempty"`
-	Created  string `json:"created,omitempty"` // YYYY-MM-DD（無ければ置いた日）
+	Why      string `json:"why,omitempty"`      // なぜ止まっている
+	Next     string `json:"next,omitempty"`     // 次の一手
+	// 段：ゴールまで steps 段のうち step 段済んだ。steps が無ければ段なし。ページの％は step/steps から出す
+	Step      int    `json:"step,omitempty"`
+	Steps     int    `json:"steps,omitempty"`
+	StepLabel string `json:"stepLabel,omitempty"` // 今の段の名前
+	Session   string `json:"session,omitempty"`   // つながるセッション名（無ければ手作業）
+	Island    string `json:"island,omitempty"`    // 島の呼び名（無ければ session から）
+	Copy      string `json:"copy,omitempty"`      // ［コピー］で写す文字
+	Links     []Link `json:"links,omitempty"`
+	Urgent    bool   `json:"urgent,omitempty"`
+	Created   string `json:"created,omitempty"` // YYYY-MM-DD（無ければ置いた日）
 }
 
 // Mark は画面で付けた印。Relayed はボスが読んだか（読んだあとは付け直せない）。
@@ -76,6 +85,7 @@ type Event struct {
 	By   string `json:"by"`
 	At   int64  `json:"at"`
 	Wait int64  `json:"wait,omitempty"`
+	N    int    `json:"n,omitempty"` // open のとき、その日に開いた回数
 }
 
 // File は balls.json の中身。Seen はボールを初めて置いた時刻（ミリ秒・計測用）。
@@ -88,16 +98,19 @@ type File struct {
 
 // Day は計測の1日分。
 type Day struct {
-	Date   string `json:"date"`   // YYYY-MM-DD（手元の時刻）
-	Office int    `json:"office"` // 画面で済んだ数
-	Chat   int    `json:"chat"`   // チャットで済んだと聞いた数
-	Stuck  int    `json:"stuck"`  // 詰まった数
+	Date      string `json:"date"`      // YYYY-MM-DD（手元の時刻）
+	Office    int    `json:"office"`    // オフィスで済んだ数
+	Page      int    `json:"page"`      // ボールのページで済んだ数
+	Chat      int    `json:"chat"`      // チャットで済んだと聞いた数
+	Stuck     int    `json:"stuck"`     // 詰まった数
+	PageOpens int    `json:"pageOpens"` // ボールのページを開いた回数
 }
 
 // Stats は直近7日の計測。MedianDoneMin は置いてから済んだまでの中央値（分）。済んだが無ければ 0。
 type Stats struct {
 	Days          []Day `json:"days"`
 	MedianDoneMin int64 `json:"medianDoneMin"`
+	WeekDone      int   `json:"weekDone"` // 今週（月曜から）済んだボールの数。ページの見出しに出す
 }
 
 var (
@@ -107,7 +120,9 @@ var (
 
 // 文字数の上限。画面の1行に収まる長さにそろえる。
 const (
-	maxLine  = 80  // title・progress・why
+	maxLine  = 80 // title・progress・why・next
+	maxLabel = 20 // stepLabel
+	maxSteps = 20
 	maxName  = 120 // session・island・リンクの label
 	maxCopy  = 500
 	maxNote  = 200
@@ -202,7 +217,7 @@ func (s *Store) Put(in []Ball) error {
 	})
 }
 
-// SetMark は印を付ける。mark が空なら外す（取り消す）。by は office（画面）か chat（ボスが写す）。
+// SetMark は印を付ける。mark が空なら外す（取り消す）。by は office（オフィス）・page（ボールのページ）・chat（ボスが写す）。
 // ボスが読んだ印は付け直せない（変えるなら、ボスが一覧を置き直す）。
 func (s *Store) SetMark(id, mark, note, by string) error {
 	note = strings.TrimSpace(note)
@@ -214,7 +229,7 @@ func (s *Store) SetMark(id, mark, note, by string) error {
 	if utf8.RuneCountInString(note) > maxNote {
 		return fmt.Errorf("ひとことは %d 文字までです", maxNote)
 	}
-	if by != ByChat {
+	if by != ByChat && by != ByPage {
 		by = ByOffice
 	}
 	now := s.now().UnixMilli()
@@ -239,6 +254,29 @@ func (s *Store) SetMark(id, mark, note, by string) error {
 			ev.Wait = now - seen
 		}
 		f.Log = append(f.Log, ev)
+		if len(f.Log) > keepLog {
+			f.Log = append([]Event(nil), f.Log[len(f.Log)-keepLog:]...)
+		}
+		return nil
+	})
+}
+
+// Opened はボールのページを開いた記録を残す。同じ日に何回開いても1行（N で数える）。log を押し流さないように。
+func (s *Store) Opened() error {
+	now := s.now()
+	day := now.Format("2006-01-02")
+	return s.update(func(f *File) error {
+		for i := len(f.Log) - 1; i >= 0; i-- {
+			e := f.Log[i]
+			if e.Mark == Open && e.ID == "" {
+				if time.UnixMilli(e.At).In(now.Location()).Format("2006-01-02") == day {
+					f.Log[i].N++
+					return nil
+				}
+				break
+			}
+		}
+		f.Log = append(f.Log, Event{Mark: Open, By: ByPage, At: now.UnixMilli(), N: 1})
 		if len(f.Log) > keepLog {
 			f.Log = append([]Event(nil), f.Log[len(f.Log)-keepLog:]...)
 		}
@@ -278,17 +316,29 @@ func (s *Store) Stats(f File) Stats {
 		days[i].Date = start.AddDate(0, 0, i).Format("2006-01-02")
 		at[days[i].Date] = i
 	}
+	// 今週：月曜の 0 時から
+	week := time.Date(y, m, d, 0, 0, 0, 0, loc).AddDate(0, 0, -((int(now.Weekday()) + 6) % 7)).UnixMilli()
 	last := map[string]Event{}
 	var order []string
 	for _, e := range f.Log {
+		if e.ID == "" {
+			if i, ok := at[time.UnixMilli(e.At).In(loc).Format("2006-01-02")]; ok && e.Mark == Open {
+				days[i].PageOpens += e.N
+			}
+			continue
+		}
 		if _, ok := last[e.ID]; !ok {
 			order = append(order, e.ID)
 		}
 		last[e.ID] = e
 	}
 	var waits []int64
+	weekDone := 0
 	for _, id := range order {
 		e := last[id]
+		if e.Mark == Done && e.At >= week {
+			weekDone++
+		}
 		i, ok := at[time.UnixMilli(e.At).In(loc).Format("2006-01-02")]
 		if !ok {
 			continue
@@ -301,6 +351,8 @@ func (s *Store) Stats(f File) Stats {
 		}
 		if e.By == ByChat {
 			days[i].Chat++
+		} else if e.By == ByPage {
+			days[i].Page++
 		} else {
 			days[i].Office++
 		}
@@ -308,7 +360,7 @@ func (s *Store) Stats(f File) Stats {
 			waits = append(waits, e.Wait)
 		}
 	}
-	st := Stats{Days: days}
+	st := Stats{Days: days, WeekDone: weekDone}
 	if len(waits) > 0 {
 		sort.Slice(waits, func(i, j int) bool { return waits[i] < waits[j] })
 		mid := waits[len(waits)/2]
@@ -363,7 +415,7 @@ func (s *Store) read() (File, error) {
 
 // clean はボールを確かめ、前後の空白を落とす。画面はリンクを href に入れるので http(s) 以外は断る。
 func clean(b *Ball) error {
-	for _, p := range []*string{&b.ID, &b.Title, &b.Holder, &b.Progress, &b.Why, &b.Session, &b.Island, &b.Created} {
+	for _, p := range []*string{&b.ID, &b.Title, &b.Holder, &b.Progress, &b.Why, &b.Next, &b.StepLabel, &b.Session, &b.Island, &b.Created} {
 		*p = strings.TrimSpace(*p)
 	}
 	b.Copy = strings.TrimSpace(b.Copy)
@@ -373,13 +425,24 @@ func clean(b *Ball) error {
 	if b.Title == "" {
 		return fmt.Errorf("%s：title（タスク）が要ります", b.ID)
 	}
-	for name, v := range map[string]string{"title": b.Title, "progress": b.Progress, "why": b.Why} {
+	for name, v := range map[string]string{"title": b.Title, "progress": b.Progress, "why": b.Why, "next": b.Next, "stepLabel": b.StepLabel} {
 		if strings.ContainsAny(v, "\r\n") {
 			return fmt.Errorf("%s：%s は1行にしてください（改行なし）", b.ID, name)
 		}
 		if utf8.RuneCountInString(v) > maxLine {
 			return fmt.Errorf("%s：%s は %d 文字までです（画面の1行に収まる長さ）", b.ID, name, maxLine)
 		}
+	}
+	if utf8.RuneCountInString(b.StepLabel) > maxLabel {
+		return fmt.Errorf("%s：stepLabel は %d 文字までです", b.ID, maxLabel)
+	}
+	switch {
+	case b.Steps == 0 && (b.Step != 0 || b.StepLabel != ""):
+		return fmt.Errorf("%s：step・stepLabel は steps（段の数）と一緒に送ってください", b.ID)
+	case b.Steps < 0 || b.Steps > maxSteps:
+		return fmt.Errorf("%s：steps は 1〜%d です", b.ID, maxSteps)
+	case b.Step < 0 || b.Step > b.Steps:
+		return fmt.Errorf("%s：step は 0〜steps（%d）です", b.ID, b.Steps)
 	}
 	switch b.Holder {
 	case You:

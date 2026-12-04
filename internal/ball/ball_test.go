@@ -230,3 +230,84 @@ func TestLinkLabelSpaces(t *testing.T) {
 		t.Error("空白だけの label が通った")
 	}
 }
+
+func TestSteps(t *testing.T) {
+	now := time.Date(2026, 12, 4, 10, 0, 0, 0, time.Local)
+	s := newStore(t, &now)
+	bad := []struct {
+		name string
+		in   Ball
+		want string
+	}{
+		{"step-only", Ball{ID: "a", Title: "x", Holder: You, Step: 2}, "steps"},
+		{"label-only", Ball{ID: "a", Title: "x", Holder: You, StepLabel: "レビュー"}, "steps"},
+		{"over", Ball{ID: "a", Title: "x", Holder: You, Step: 6, Steps: 5}, "step は"},
+		{"minus", Ball{ID: "a", Title: "x", Holder: You, Step: -1, Steps: 5}, "step は"},
+		{"many", Ball{ID: "a", Title: "x", Holder: You, Steps: 21}, "steps は"},
+		{"label-long", Ball{ID: "a", Title: "x", Holder: You, Steps: 3, StepLabel: strings.Repeat("あ", 21)}, "stepLabel"},
+		{"next-newline", Ball{ID: "a", Title: "x", Holder: You, Next: "a\nb"}, "1行"},
+		{"next-long", Ball{ID: "a", Title: "x", Holder: You, Next: strings.Repeat("あ", 81)}, "80"},
+	}
+	for _, c := range bad {
+		if err := s.Put([]Ball{c.in}); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: %v", c.name, err)
+		}
+	}
+	ok := []Ball{
+		{ID: "a", Title: "x", Holder: You, Step: 4, Steps: 5, StepLabel: " レビュー ", Next: " 返事が来たら出す "},
+		{ID: "b", Title: "y", Holder: You, Steps: 3}, // step を省けば 0 段目
+		{ID: "c", Title: "z", Holder: You},           // 段なし
+	}
+	if err := s.Put(ok); err != nil {
+		t.Fatal(err)
+	}
+	f, _ := s.Load()
+	if f.Balls[0].StepLabel != "レビュー" || f.Balls[0].Next != "返事が来たら出す" || f.Balls[1].Step != 0 || f.Balls[2].Steps != 0 {
+		t.Errorf("段と次の一手: %+v", f.Balls)
+	}
+}
+
+func TestOpenedAndWeekDone(t *testing.T) {
+	now := time.Date(2026, 12, 4, 10, 0, 0, 0, time.Local) // 金曜。今週は 11/30（月）から
+	s := newStore(t, &now)
+	s.Put([]Ball{{ID: "a", Title: "x", Holder: You}, {ID: "b", Title: "y", Holder: You}, {ID: "c", Title: "z", Holder: You}})
+	now = time.Date(2026, 11, 29, 20, 0, 0, 0, time.Local) // 先週の日曜
+	s.SetMark("c", Done, "", ByOffice)
+	now = time.Date(2026, 12, 4, 9, 0, 0, 0, time.Local)
+	s.SetMark("a", Done, "", ByPage)
+	s.SetMark("b", Done, "", ByChat)
+	s.SetMark("b", "", "", ByOffice) // 取り消した
+	for i := 0; i < 3; i++ {
+		if err := s.Opened(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f, _ := s.Load()
+	opens := 0
+	for _, e := range f.Log {
+		if e.Mark == Open {
+			opens++
+		}
+	}
+	if opens != 1 {
+		t.Errorf("同じ日に開いた記録は1行: %d", opens)
+	}
+	if _, ok := f.Marks[""]; ok {
+		t.Error("開いた記録が印になった")
+	}
+	st := s.Stats(f)
+	d := st.Days[len(st.Days)-1]
+	if d.PageOpens != 3 || d.Page != 1 || d.Office != 0 || d.Chat != 0 {
+		t.Errorf("今日の計測: %+v", d)
+	}
+	if st.WeekDone != 1 {
+		t.Errorf("今週済んだ（先週と取り消しは数えない）: %d", st.WeekDone)
+	}
+	now = time.Date(2026, 12, 5, 9, 0, 0, 0, time.Local)
+	s.Opened()
+	f, _ = s.Load()
+	st = s.Stats(f)
+	if st.Days[len(st.Days)-1].PageOpens != 1 || st.Days[len(st.Days)-2].PageOpens != 3 {
+		t.Errorf("日が変われば別の行: %+v", st.Days)
+	}
+}
