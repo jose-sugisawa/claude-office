@@ -807,10 +807,15 @@ function warpSeats(members) {
   locked.clear();
   for (const ms of tabs.values()) {
     // 島を決める数は、名前を付けた人だけで数える（フォルダ名などの自動の名前に引っぱられないように）。付けた人がいなければ全員で
-    const n = new Map(), voters = ms.some(m => m.named) ? ms.filter(m => m.named) : ms;
-    for (const m of voters) { const i = islandOf(m.name); if (i.id !== OTHER.id && i !== BOSS) n.set(i, (n.get(i) || 0) + 1); }
-    let isl = null;
-    for (const [i, c] of n) if (!isl || c > n.get(isl) || (c === n.get(isl) && ISLANDS.indexOf(i) < ISLANDS.indexOf(isl))) isl = i;
+    // 名前を付けた人で当てはまる島が無ければ、全員で数え直す
+    const vote = voters => {
+      const n = new Map();
+      for (const m of voters) { const i = islandOf(m.name); if (i.id !== OTHER.id && i !== BOSS) n.set(i, (n.get(i) || 0) + 1); }
+      let best = null;
+      for (const [i, c] of n) if (!best || c > n.get(best) || (c === n.get(best) && ISLANDS.indexOf(i) < ISLANDS.indexOf(best))) best = i;
+      return best;
+    };
+    let isl = vote(ms.filter(m => m.named)) || vote(ms);
     if (!isl) {
       // 名前を付けた人がいないタブは今までどおり「その他」。島の名前はタブに付けた名前 → いちばん多い島の呼び名（大文字小文字はまとめる。同じ数なら名前の順。ペインを選び直しても変わらないように）
       const named = ms.filter(m => m.named);
@@ -1475,10 +1480,10 @@ function render(members, now) {
   lastMembers = members;
   const seats = warpSeats(members);
   const list = members.map(m => {
-    if (pending.has(m.key) && now > pending.get(m.key).until) pending.delete(m.key); // 移り待ちの期限切れを先に（席が1回だけ揺れないように）
     const seat = seats.get(m.key), pd = pending.get(m.key);
     if (seat && pd && pd.island === seat.id) { pending.delete(m.key); moved(m, seat); }
     else if (seat && pd && locked.has(m.key)) { pending.delete(m.key); if (mv && mv.key === m.key) closeMove(); } // タブで島が決まり、移せなくなった
+    else if (seat && pd && now > pd.until) pending.delete(m.key); // 移り待ちの期限切れは Warp の席より先に（席が1回だけ揺れないように）
     if (seat && !pending.has(m.key)) return { ...m, island: seat, pending: false, warpSeat: true, warpLock: locked.has(m.key) };
     let island = islandOf(m.name), pend = false;
     const p = pending.get(m.key);
@@ -3040,7 +3045,7 @@ window.addEventListener('pointermove', e => {
     if (Math.hypot(e.clientX - press0.x, e.clientY - press0.y) < 6) return; // 少し動いただけなら、押した（カードを開く）とみなす
     // Warp のタブで座っている人は、タブを移さないと島が変わらないので、つかめない
     if (lastList.find(x => x.key === press0.m.key)?.warpLock) { press0 = null; noClick = true; warpNote(); return; } // 離したときの click でカードが開かないように（pointerup で戻す）
-    drag = { ...press0, hit: null, from: (lastList.find(x => x.key === press0.m.key)?.island || islandOf(press0.m.name)).id }; // 今座っている島（Warp のタブで座っていればその島）
+    drag = { ...press0, hit: null, from: seatOf(press0.m).id };
     drag.btn.classList.add('lifted');
     if (drag.from !== BOSS.id) room.classList.add('dragging');
     ghost.querySelector('.fig').innerHTML = drag.btn.innerHTML;
@@ -3092,6 +3097,12 @@ function roleOf(m) {
   const k = [...cur.prefixes].sort((a, b) => b.length - a.length).find(k => m.name.toLowerCase().startsWith(k));
   return m.name.slice(k.length).replace(/^[-_.]+/, '');
 }
+// 今の本当の席：名前が boss ならボス、Warp のタブで座っていればその島、ほかは名前で決まる島（移り待ちの島ではなく）
+function seatOf(m) {
+  if (isBoss(m.name)) return BOSS;
+  const live = lastList.find(x => x.key === m.key);
+  return live && live.warpSeat ? live.island : islandOf(m.name);
+}
 function openMove(key, isl) {
   const m = lastList.find(x => x.key === key);
   if (!m) return;
@@ -3099,7 +3110,7 @@ function openMove(key, isl) {
   clearTimeout(moveTimer);
   mv = { key, head: isl.prefixes[0] || isl.id, copied: false, boss: isl === BOSS };
   pending.set(key, { island: isl.id, until: Date.now() + PENDING_MS });
-  const from = m.island || islandOf(m.name);
+  const from = seatOf(m);
   moveEl.querySelector('.from').replaceChildren('セッション ' + m.name + '（いまは「' + from.label + '」）→ ');
   const dot = el('b', '', moveEl.querySelector('.from')); dot.style.background = isl.color;
   moveEl.querySelector('.from').append(isl.label);
