@@ -98,7 +98,6 @@ func NewWatcher(root string) *Watcher {
 // Snapshot は、動いている人を名前の順に返す。
 func (w *Watcher) Snapshot() []Member {
 	w.mu.Lock()
-	defer w.mu.Unlock()
 
 	files, _ := filepath.Glob(filepath.Join(w.root, "sessions", "*.json"))
 	var out []Member
@@ -133,6 +132,8 @@ func (w *Watcher) Snapshot() []Member {
 		out = append(out, m)
 		pids = append(pids, s.PID)
 	}
+	w.mu.Unlock()
+	// Warp のタブは ps と sqlite3 を待つことがあるので、ログの読み取りのロックを外してから引く（Reader は自分でロックする）
 	if tabs := w.warp.Lookup(pids); len(tabs) > 0 {
 		for i := range out {
 			if p, ok := tabs[pids[i]]; ok {

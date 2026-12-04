@@ -689,6 +689,13 @@ let ISLANDS = [OTHER], islandsSig = '', rawIslands = [];
 let AUTO = [];
 const WARP_HEX = { red: '#D9534F', green: '#3FB36B', yellow: '#E3B341', blue: '#4C7FD6', magenta: '#9B6FC2', cyan: '#3FA7A2' };
 function headOf(name) { const at = name.indexOf('@'); return (at > 0 ? name.slice(0, at) : name).trim(); }
+function warpNote() {
+  const t = document.getElementById('toast');
+  t.textContent = 'Warp のタブで座っています。Warp でペインを別のタブへ移すと、島も移ります';
+  t.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove('show'), 3500);
+}
 function warpIsland(label, color, tab) {
   const c = WARP_HEX[color] || Object.values(WARP_HEX)[hash(label.toLowerCase()) % 6];
   return { id: 'warp:' + tab, name: label, label, color: c, prefixes: [], warp: true, rug: mix(c, '#F6F0E2', 0.6), edge: mix(c, '#7A6A55', 0.35) };
@@ -703,15 +710,15 @@ function warpSeats(members) {
     let isl = null;
     for (const [i, c] of n) if (!isl || c > n.get(isl) || (c === n.get(isl) && ISLANDS.indexOf(i) < ISLANDS.indexOf(isl))) isl = i;
     if (!isl) {
-      // 名前を付けた人がいないタブは今までどおり「その他」。島の名前はタブに付けた名前 → いちばん多い島の呼び名（同じ数ならタブで選んでいる人）
+      // 名前を付けた人がいないタブは今までどおり「その他」。島の名前はタブに付けた名前 → いちばん多い島の呼び名（大文字小文字はまとめる。同じ数なら名前の順。ペインを選び直しても変わらないように）
       const named = ms.filter(m => m.named);
       if (!named.length) continue;
       let label = ms.find(m => m.warp.title)?.warp.title || '';
       if (!label) {
         const cnt = new Map();
-        for (const m of named) { const h = headOf(m.name); cnt.set(h, (cnt.get(h) || 0) + 1); }
-        const focus = named.find(m => m.warp.focused);
-        label = [...cnt.keys()].sort((a, b) => cnt.get(b) - cnt.get(a) || !!(focus && headOf(focus.name) === b) - !!(focus && headOf(focus.name) === a) || a.localeCompare(b))[0];
+        const shown = new Map();
+        for (const m of named) { const h = headOf(m.name), k = h.toLowerCase(); cnt.set(k, (cnt.get(k) || 0) + 1); if (!shown.has(k) || h < shown.get(k)) shown.set(k, h); }
+        label = shown.get([...cnt.keys()].sort((a, b) => cnt.get(b) - cnt.get(a) || (a < b ? -1 : a > b ? 1 : 0))[0]);
       }
       isl = warpIsland(label, ms.find(m => m.warp.color)?.warp.color, ms[0].warp.tab); // 同じ名前のタブが2つあっても、タブごとに別の島
       auto.set(isl.id, isl);
@@ -1376,6 +1383,7 @@ function render(members, now) {
   list.forEach(m => { m.state = stateOf(m, now); });
   const sig = islandsSig + JSON.stringify(AUTO.map(i => [i.id, i.label, i.color])) + JSON.stringify(list.map(m => [m.key, m.name, m.state, m.pending, m.island.id, !!m.warpSeat, asking(m), plateKey(m.name)])) + todayAsks().length;
   // ドラッグ中は部屋を作り直さない（つかんでいる人と島の場所が変わらないように）
+  lastList = list; // 日報（drawDaily）が今の席で数えるように、組み立てる前に入れる
   if (sig !== lastSig && !drag) { build(list); lastSig = sig; }
   update(list, now);
   lastList = list;
@@ -1555,7 +1563,7 @@ function ballDays(b) {
 }
 function ballIsland(b) {
   const live = b.session && lastList.find(m => sameSession(b, m.name));
-  if (live) return live.island;
+  if (live && live.warpSeat) return live.island; // Warp のタブで座っていれば、その島
   if (b.session) return islandOf(b.session);
   if (b.island) return islandOf(b.island);
   return null;
@@ -2662,7 +2670,7 @@ window.addEventListener('pointermove', e => {
   if (!drag) {
     if (Math.hypot(e.clientX - press0.x, e.clientY - press0.y) < 6) return; // 少し動いただけなら、押した（カードを開く）とみなす
     // Warp のタブで座っている人は、タブを移さないと島が変わらないので、つかめない
-    if (lastList.find(x => x.key === press0.m.key)?.warpSeat) { press0 = null; return; }
+    if (lastList.find(x => x.key === press0.m.key)?.warpSeat) { press0 = null; warpNote(); return; }
     drag = { ...press0, hit: null, from: islandOf(press0.m.name).id };
     drag.btn.classList.add('lifted');
     if (drag.from !== BOSS.id) room.classList.add('dragging');

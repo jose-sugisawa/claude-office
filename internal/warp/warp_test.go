@@ -97,7 +97,7 @@ func fakeReader(t *testing.T) (*Reader, *int, *int, string) {
 func TestLookup(t *testing.T) {
 	r, envCalls, queries, db := fakeReader(t)
 	got := r.Lookup([]int{1, 2, 3})
-	if len(got) != 2 || got[1].Tab != "0:1:6" || got[2].Tab != "0:1:6" {
+	if len(got) != 2 || got[1].Tab == "" || got[1].Tab != got[2].Tab {
 		t.Fatalf("got %v", got)
 	}
 	if got[1].Title != "press team" || got[1].Color != "yellow" || !got[1].Focused || got[2].Focused {
@@ -139,13 +139,19 @@ func TestLookup(t *testing.T) {
 func TestLookupKeepsLastOnError(t *testing.T) {
 	r, _, _, db := fakeReader(t)
 	r.Lookup([]int{1})
-	r.query = func(string) ([]paneRow, error) { return nil, os.ErrPermission }
+	fails := 0
+	r.query = func(string) ([]paneRow, error) { fails++; return nil, os.ErrPermission }
 	later := time.Now().Add(time.Minute)
 	if err := os.Chtimes(db, later, later); err != nil {
 		t.Fatal(err)
 	}
-	if got := r.Lookup([]int{1}); got[1].Tab != "0:1:6" {
+	if got := r.Lookup([]int{1}); got[1].Tab == "" {
 		t.Errorf("want the last result while the file can't be read, got %v", got)
+	}
+	// ファイルが変わるまで sqlite3 を起動し直さない
+	r.Lookup([]int{1})
+	if fails != 1 {
+		t.Errorf("queried %d times, want 1", fails)
 	}
 }
 

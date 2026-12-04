@@ -10,6 +10,7 @@ import (
 	"context"
 	"encoding/hex"
 	"fmt"
+	"hash/fnv"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -113,10 +114,12 @@ func (r *Reader) reload() {
 		return
 	}
 	panes := map[string]Pane{}
-	for i, path := range paths {
+	for _, path := range paths {
 		rows, err := r.query(path)
 		if err != nil {
-			// 書き込みの途中などで読めなかったときは、前の結果のまま次に読み直す
+			// 読めなかった（許可を断った・保存の形が変わった・書き込みの途中）ときは前の結果のまま。
+			// ファイルが変わるまで読み直さない（読み込みのたびに sqlite3 を起動し続けないように）
+			r.stamp = stamp
 			return
 		}
 		for _, row := range rows {
@@ -125,7 +128,7 @@ func (r *Reader) reload() {
 				continue
 			}
 			panes[u] = Pane{
-				Tab:     fmt.Sprintf("%d:%d:%d", i, row.Window, row.Tab),
+				Tab:     fmt.Sprintf("%08x:%d:%d", fnv32(path), row.Window, row.Tab), // Stable と Preview を分ける（ファイルが増えても変わらない印）
 				Title:   oneLine(row.Title),
 				Color:   colorName(row.Color),
 				Focused: row.Focused != 0,
@@ -147,6 +150,12 @@ func (r *Reader) candidates() []string {
 		out = append(out, m...)
 	}
 	return out
+}
+
+func fnv32(s string) uint32 {
+	h := fnv.New32a()
+	h.Write([]byte(s))
+	return h.Sum32()
 }
 
 func stateHome(home string) string {
