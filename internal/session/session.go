@@ -97,7 +97,29 @@ func NewWatcher(root string) *Watcher {
 
 // Snapshot は、動いている人を名前の順に返す。
 func (w *Watcher) Snapshot() []Member {
+	out, pids := w.read()
+	// Warp のタブは ps と sqlite3 を待つことがあるので、ログの読み取りのロックの外で引く（Reader は自分でロックする）
+	if tabs := w.warp.Lookup(pids); len(tabs) > 0 {
+		for i := range out {
+			if p, ok := tabs[pids[i]]; ok {
+				out[i].Warp = &p
+			}
+		}
+	}
+
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Name != out[j].Name {
+			return out[i].Name < out[j].Name
+		}
+		return out[i].Key < out[j].Key
+	})
+	return out
+}
+
+// read は、動いている人と、それぞれのプロセスの番号を返す（並びは決めない）。
+func (w *Watcher) read() ([]Member, []int) {
 	w.mu.Lock()
+	defer w.mu.Unlock()
 
 	files, _ := filepath.Glob(filepath.Join(w.root, "sessions", "*.json"))
 	var out []Member
@@ -132,23 +154,7 @@ func (w *Watcher) Snapshot() []Member {
 		out = append(out, m)
 		pids = append(pids, s.PID)
 	}
-	w.mu.Unlock()
-	// Warp のタブは ps と sqlite3 を待つことがあるので、ログの読み取りのロックを外してから引く（Reader は自分でロックする）
-	if tabs := w.warp.Lookup(pids); len(tabs) > 0 {
-		for i := range out {
-			if p, ok := tabs[pids[i]]; ok {
-				out[i].Warp = &p
-			}
-		}
-	}
-
-	sort.Slice(out, func(i, j int) bool {
-		if out[i].Name != out[j].Name {
-			return out[i].Name < out[j].Name
-		}
-		return out[i].Key < out[j].Key
-	})
-	return out
+	return out, pids
 }
 
 // lastReplyOf は会話ログの末尾から、最後の返事の1行目と頭の数行、いちばん新しい指示がボスからかを返す。

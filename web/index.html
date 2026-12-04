@@ -1368,7 +1368,7 @@ function render(members, now) {
   lastMembers = members;
   const seats = warpSeats(members);
   const list = members.map(m => {
-    if (seats.has(m.key)) { pending.delete(m.key); return { ...m, island: seats.get(m.key), pending: false, warpSeat: true }; }
+    if (seats.has(m.key)) { if (pending.has(m.key)) { pending.delete(m.key); moved(m, seats.get(m.key)); } return { ...m, island: seats.get(m.key), pending: false, warpSeat: true }; }
     let island = islandOf(m.name), pend = false;
     const p = pending.get(m.key);
     if (p && island.id === p.island) { pending.delete(m.key); moved(m, island); }
@@ -2670,7 +2670,7 @@ window.addEventListener('pointermove', e => {
   if (!drag) {
     if (Math.hypot(e.clientX - press0.x, e.clientY - press0.y) < 6) return; // 少し動いただけなら、押した（カードを開く）とみなす
     // Warp のタブで座っている人は、タブを移さないと島が変わらないので、つかめない
-    if (lastList.find(x => x.key === press0.m.key)?.warpSeat) { press0 = null; warpNote(); return; }
+    if (lastList.find(x => x.key === press0.m.key)?.warpSeat) { press0 = null; noClick = true; warpNote(); return; } // 離したときの click でカードが開かないように（pointerup で戻す）
     drag = { ...press0, hit: null, from: islandOf(press0.m.name).id };
     drag.btn.classList.add('lifted');
     if (drag.from !== BOSS.id) room.classList.add('dragging');
@@ -2692,7 +2692,7 @@ window.addEventListener('pointermove', e => {
 });
 window.addEventListener('pointerup', () => {
   press0 = null;
-  if (!drag) return;
+  if (!drag) { if (noClick) setTimeout(() => { noClick = false; }, 0); return; } // Warp の席でつかめなかったときも、続く click を捨てる
   const { m, hit } = drag;
   noClick = true; setTimeout(() => { noClick = false; }, 0); // 離したときの click でカードが開かないように
   cancelDrag();

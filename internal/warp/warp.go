@@ -40,15 +40,17 @@ type Reader struct {
 	envOf func(pids []int) map[int]string      // プロセス → WARP_TERMINAL_SESSION_UUID（Warp の外なら ""）
 	query func(path string) ([]paneRow, error) // warp.sqlite のペインの一覧
 
+	now func() time.Time
+
 	mu    sync.Mutex
 	uuids map[int]string
-	stamp string
-	panes map[string]Pane // uuid（小文字の16進）→ タブ
+	dbc   map[string]*dbCache // warp.sqlite のパス → 読み取り結果
+	panes map[string]Pane     // uuid（小文字の16進）→ タブ（全部のファイルをまとめたもの）
 }
 
 // New は、ホームディレクトリの下の Warp を読む Reader を作る。
 func New(home string) *Reader {
-	r := &Reader{home: home, envOf: envOf, query: query, uuids: map[int]string{}}
+	r := &Reader{home: home, envOf: envOf, query: query, now: time.Now, uuids: map[int]string{}}
 	r.dbs = r.candidates
 	return r
 }
@@ -103,31 +105,49 @@ func (r *Reader) Lookup(pids []int) map[int]Pane {
 	return out
 }
 
-// reload は、warp.sqlite（Stable と Preview の両方を開いていれば全部）が変わっていれば読み直す。
+// retryAfter は、読めなかったファイルを、変わっていなくても読み直すまでの間。
+// （許可の確認中に時間切れになり、あとで許可したときにも戻るように。読み込みのたびに sqlite3 を起動し続けないように）
+const retryAfter = time.Minute
+
+// dbCache は warp.sqlite 1つ分の読み取り結果。
+type dbCache struct {
+	stamp    string
+	panes    map[string]Pane
+	failedAt time.Time // 最後に読めなかった時刻（読めたらゼロ）
+}
+
+// reload は、warp.sqlite（Stable と Preview の両方を開いていれば全部）のうち変わったものだけ読み直す。
+// 読めなかったファイルは前の結果を使い、ほかのファイルはそのまま読む。
 func (r *Reader) reload() {
-	paths, stamp := stamps(r.dbs())
-	if len(paths) == 0 {
-		r.panes, r.stamp = nil, ""
-		return
+	paths, stamps := stamps(r.dbs())
+	if r.dbc == nil {
+		r.dbc = map[string]*dbCache{}
 	}
-	if stamp == r.stamp {
-		return
-	}
-	panes := map[string]Pane{}
-	for _, path := range paths {
+	keep := map[string]bool{}
+	for i, path := range paths {
+		keep[path] = true
+		c := r.dbc[path]
+		if c == nil {
+			c = &dbCache{}
+			r.dbc[path] = c
+		}
+		if c.stamp == stamps[i] && (c.failedAt.IsZero() || r.now().Sub(c.failedAt) < retryAfter) {
+			continue
+		}
+		c.stamp = stamps[i]
 		rows, err := r.query(path)
 		if err != nil {
-			// 読めなかった（許可を断った・保存の形が変わった・書き込みの途中）ときは前の結果のまま。
-			// ファイルが変わるまで読み直さない（読み込みのたびに sqlite3 を起動し続けないように）
-			r.stamp = stamp
-			return
+			c.failedAt = r.now()
+			continue
 		}
+		c.failedAt = time.Time{}
+		c.panes = map[string]Pane{}
 		for _, row := range rows {
 			u := strings.ToLower(row.UUID)
 			if !uuidRe.MatchString(u) {
 				continue
 			}
-			panes[u] = Pane{
+			c.panes[u] = Pane{
 				Tab:     fmt.Sprintf("%08x:%d:%d", fnv32(path), row.Window, row.Tab), // Stable と Preview を分ける（ファイルが増えても変わらない印）
 				Title:   oneLine(row.Title),
 				Color:   colorName(row.Color),
@@ -135,7 +155,17 @@ func (r *Reader) reload() {
 			}
 		}
 	}
-	r.panes, r.stamp = panes, stamp
+	for path := range r.dbc {
+		if !keep[path] {
+			delete(r.dbc, path)
+		}
+	}
+	r.panes = map[string]Pane{}
+	for _, path := range paths {
+		for u, pn := range r.dbc[path].panes {
+			r.panes[u] = pn
+		}
+	}
 }
 
 // candidates は、warp.sqlite がありそうな場所（macOS・Linux。Stable と Preview）。
@@ -165,23 +195,22 @@ func stateHome(home string) string {
 	return filepath.Join(home, ".local", "state")
 }
 
-// stamps は、あるファイルを並びをそろえて返し、更新時刻と大きさ（-wal も含めた印）をまとめた印を付ける。
-func stamps(paths []string) ([]string, string) {
+// stamps は、あるファイルを並びをそろえて返し、ファイルごとに更新時刻と大きさ（-wal も含めた印）を付ける。
+func stamps(paths []string) ([]string, []string) {
 	sort.Strings(paths)
-	var out []string
-	var b strings.Builder
+	var out, st []string
 	for _, p := range paths {
 		fi, err := os.Stat(p)
 		if err != nil || !fi.Mode().IsRegular() {
 			continue
 		}
-		out = append(out, p)
-		fmt.Fprintf(&b, "%s|%d|%d;", p, fi.ModTime().UnixNano(), fi.Size())
+		s := fmt.Sprintf("%d|%d", fi.ModTime().UnixNano(), fi.Size())
 		if wi, err := os.Stat(p + "-wal"); err == nil {
-			fmt.Fprintf(&b, "wal|%d|%d;", wi.ModTime().UnixNano(), wi.Size())
+			s += fmt.Sprintf("|%d|%d", wi.ModTime().UnixNano(), wi.Size())
 		}
+		out, st = append(out, p), append(st, s)
 	}
-	return out, b.String()
+	return out, st
 }
 
 // paneRow は warp.sqlite の1行。

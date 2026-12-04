@@ -67,7 +67,7 @@ func fakeReader(t *testing.T) (*Reader, *int, *int, string) {
 		t.Fatal(err)
 	}
 	envCalls, queries := 0, 0
-	r := &Reader{uuids: map[int]string{}}
+	r := &Reader{uuids: map[int]string{}, now: time.Now}
 	r.dbs = func() []string { return []string{db} }
 	r.envOf = func(pids []int) map[int]string {
 		envCalls++
@@ -148,10 +148,35 @@ func TestLookupKeepsLastOnError(t *testing.T) {
 	if got := r.Lookup([]int{1}); got[1].Tab == "" {
 		t.Errorf("want the last result while the file can't be read, got %v", got)
 	}
-	// ファイルが変わるまで sqlite3 を起動し直さない
+	// ファイルが変わらなければ、しばらく sqlite3 を起動し直さない。時間がたてば読み直す
 	r.Lookup([]int{1})
 	if fails != 1 {
 		t.Errorf("queried %d times, want 1", fails)
+	}
+	r.now = func() time.Time { return time.Now().Add(retryAfter + time.Second) }
+	r.Lookup([]int{1})
+	if fails != 2 {
+		t.Errorf("queried %d times after the retry wait, want 2", fails)
+	}
+}
+
+// 片方の warp.sqlite が読めなくても、もう片方のタブは使う
+func TestLookupOneDatabaseFails(t *testing.T) {
+	r, _, _, db := fakeReader(t)
+	bad := db + "0"
+	if err := os.WriteFile(bad, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	r.dbs = func() []string { return []string{bad, db} }
+	good := r.query
+	r.query = func(path string) ([]paneRow, error) {
+		if path == bad {
+			return nil, os.ErrPermission
+		}
+		return good(path)
+	}
+	if got := r.Lookup([]int{1, 2}); len(got) != 2 {
+		t.Errorf("got %v", got)
 	}
 }
 
