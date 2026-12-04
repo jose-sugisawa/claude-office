@@ -1479,7 +1479,20 @@ let lastMembers = [];
 // 移り待ちの期限切れ。移す画面を開いたまま、まだコピーしていない（係名を打っている途中など）あいだは切らない。
 // ただし、タブで別の名前に変えたときと、開いてから30分たったときは切る（待ちが残り続けないように）
 const TYPING_MAX_MS = 30 * 60e3;
-const gone = new Map(); // 移り待ちの人が、続けて何回取得に出てこなかったか
+const gone = new Map(); // 移り待ちの人が、続けて何回 /api/crew の取得に出てこなかったか
+// 閉じたセッションの待ちと、そのセッションを移す画面を片づける（取得したときだけ数える。描き直しでは数えない）。
+// 名前を変えた直後にセッションのファイルが1回だけ読めないことがあるので、3回続けていなかったら閉じたとみなす
+function sweepGone(members) {
+  const alive = new Set(members.map(m => m.key)), watch = new Set([...pending.keys(), ...(mv ? [mv.key] : [])]);
+  for (const k of [...gone.keys()]) if (alive.has(k) || !watch.has(k)) gone.delete(k);
+  for (const k of watch) {
+    if (alive.has(k)) continue;
+    gone.set(k, (gone.get(k) || 0) + 1);
+    if (gone.get(k) < 3) continue;
+    gone.delete(k); pending.delete(k);
+    if (mv && mv.key === k) closeMove();
+  }
+}
 function expired(m, p, now) {
   if (now <= p.until) return false;
   const typing = mv && mv.key === m.key && !mv.copied && mv.name === m.name && now <= p.until - PENDING_MS + TYPING_MAX_MS;
@@ -1501,17 +1514,6 @@ function render(members, now) {
     else if (p) { const to = ISLANDS.find(i => i.id === p.island); if (to) { island = to; pend = true; } }
     return { ...m, island, pending: pend, realAt: seat || islandOf(m.name) }; // realAt：移り待ちのあいだも、本当の席を覚えておく
   });
-  // 閉じたセッションの待ちと、そのセッションを移す画面は片づける。
-  // 名前を変えた直後にセッションのファイルが1回だけ読めないことがあるので、3回続けていなかったら閉じたとみなす
-  const alive = new Set(members.map(m => m.key));
-  for (const k of alive) gone.delete(k);
-  for (const k of new Set([...pending.keys(), ...(mv ? [mv.key] : [])])) {
-    if (alive.has(k)) continue;
-    gone.set(k, (gone.get(k) || 0) + 1);
-    if (gone.get(k) < 3) continue;
-    gone.delete(k); pending.delete(k);
-    if (mv && mv.key === k) closeMove();
-  }
   // ボスの席は1つ。ボスの名前のセッションが何人かいたら、動いている中でいちばん新しい人を席に、ほかは「その他」に
   const bosses = list.filter(m => m.island === BOSS).sort((a, b) => b.since - a.since);
   bosses.slice(1).forEach(m => { m.island = OTHER; m.realAt = OTHER; });
@@ -3206,7 +3208,9 @@ async function tick() {
     if (!ri.ok) throw new Error(await ri.text());
     if (!rc.ok) throw new Error(String(rc.status));
     setIslands(await ri.json());
-    render(await rc.json() || [], Date.now());
+    const crew = await rc.json() || [];
+    sweepGone(crew);
+    render(crew, Date.now());
     loadDecisions();
     loadBalls();
     document.getElementById('err').style.display = 'none';
