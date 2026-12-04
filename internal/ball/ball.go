@@ -333,12 +333,26 @@ func (s *Store) Stats(f File) Stats {
 		last[e.ID] = e
 	}
 	var waits []int64
+	// 今週済んだ：今週の「済んだ」のうち、すぐあとに取り消されていないものを全部数える
+	// （同じ id をボスが置き直して別の印を付けても、前に済んだ分は減らさない）
 	weekDone := 0
-	for _, id := range order {
-		e := last[id]
-		if e.Mark == Done && e.At >= week {
+	for i, e := range f.Log {
+		if e.ID == "" || e.Mark != Done || e.At < week {
+			continue
+		}
+		undone := false
+		for _, n := range f.Log[i+1:] {
+			if n.ID == e.ID {
+				undone = n.Mark == ""
+				break
+			}
+		}
+		if !undone {
 			weekDone++
 		}
+	}
+	for _, id := range order {
+		e := last[id]
 		i, ok := at[time.UnixMilli(e.At).In(loc).Format("2006-01-02")]
 		if !ok {
 			continue

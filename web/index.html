@@ -1546,12 +1546,13 @@ function fillCard(now) {
 card.querySelector('.person > .acts .close').addEventListener('click', () => select(selectedKey));
 document.addEventListener('keydown', e => {
   if (e.key !== 'Escape') return;
-  if (pageOpen) closeBallPage(false);
-  else if (madeEl.contains(document.activeElement)) closeMade();
+  if (madeEl.contains(document.activeElement)) closeMade();
   else if (!dayEl.hidden) closeDay();
   else if (!dboxEl.hidden) trayEsc();
   else if (drag) cancelDrag();
   else if (mv) cancelMove();
+  else if (pageOpen && pageSel) { const id = pageSel; pageSel = ''; pageSig = ''; drawBallPage(Date.now()); pageEl.querySelector(`[data-k="${CSS.escape('b:' + id)}"]`)?.focus(); }
+  else if (pageOpen) closeBallPage(false);
   else if (card.dataset.mode === 'island') closeIsland();
   else if (card.dataset.mode === 'ball') closeBallCard();
   else if (selectedKey) select(selectedKey);
@@ -1893,6 +1894,7 @@ async function loadBalls() {
 // オフィスの上に全画面で重ねる。URL は #balls だけ（サーバーの道は増やさない）。済んだ印のボールは％にも数にも入れない
 const pageEl = document.getElementById('bpage'), pageBtn = document.getElementById('ballpage-btn');
 const PAGE_COLS = ['you', 'crew', 'outside'];
+const BEHIND = ['stage', 'zoom', 'card']; // ページを開いているあいだ触れないようにする、後ろのオフィス
 const narrowMq = matchMedia('(max-width:560px)');
 let pageOpen = false, pagePushed = false, pageSig = '', pageTab = 'you', pageSel = '', pageStuck = '', pageDraft = '', STATS = null;
 function ballPct(b) { return b.steps ? Math.round((b.step || 0) / b.steps * 100) : null; }
@@ -1942,8 +1944,12 @@ function drawBallPage(now) {
   const week = STATS ? STATS.weekDone || 0 : 0;
   const sig = JSON.stringify([cols.map(c => [c.h, c.n, c.sum, c.rows.map(r => [r.b, r.k, r.idle, r.done, ballDays(r.b)])]), all, stuckN, idleN, week, pageTab, pageSel, pageStuck]);
   if (sig === pageSig) return;
+  // 「詰まった」のひとことを打っているあいだは作り直さない（変換中の文字やカーソルが消えないように）。欄を離れたら描き直す
+  const typing = pageEl.querySelector('.stuckin input');
+  if (typing && typing === document.activeElement) { typing.addEventListener('blur', () => { pageSig = ''; setTimeout(() => drawBallPage(Date.now()), 0); }, { once: true }); return; }
   pageSig = sig;
-  const focused = pageEl.contains(document.activeElement) ? document.activeElement.dataset.k : '';
+  const act = pageEl.contains(document.activeElement) ? document.activeElement : null;
+  const focused = act ? act.dataset.k || '' : '', focusedId = act ? act.closest('.bc')?.dataset.id || '' : '';
 
   pageEl.querySelector('#bp-h').textContent = 'ボール ' + live.length;
   const sum = pageEl.querySelector('.sum');
@@ -1990,9 +1996,10 @@ function drawBallPage(now) {
     if (!c.rows.length) el('div', 'empty', col).textContent = 'なし';
     c.rows.forEach(r => pageCard(col, r));
   });
-  if (focused) {
+  if (focused || focusedId) {
     const id = focused.slice(2), other = focused.startsWith('b:') ? 'u:' + id : focused.startsWith('u:') ? 'b:' + id : '';
-    (pageEl.querySelector(`[data-k="${CSS.escape(focused)}"]`) || (other && pageEl.querySelector(`[data-k="${CSS.escape(other)}"]`)))?.focus();
+    const q = k => k && pageEl.querySelector(`[data-k="${CSS.escape(k)}"]`);
+    (q(focused) || q(other) || q(focusedId && 'b:' + focusedId) || q(focusedId && 'u:' + focusedId))?.focus();
   }
 }
 function pageCard(col, { b, k, idle, done }) {
@@ -2033,6 +2040,7 @@ function pageCard(col, { b, k, idle, done }) {
   el('dd', '', dl).textContent = next || '—';
   c.addEventListener('click', e => {
     if (e.target.closest('a,input,.acts,.stuckin') || (e.target.closest('button') && e.target.closest('button') !== t)) return;
+    if (open && !e.target.closest('.t')) return;
     pageSel = open ? '' : b.id; pageStuck = ''; pageSig = ''; drawBallPage(Date.now());
     pageEl.querySelector(`[data-k="${CSS.escape('b:' + b.id)}"]`)?.focus();
   });
@@ -2042,7 +2050,7 @@ function pageCard(col, { b, k, idle, done }) {
     b.links.forEach(l => { const a = el('a', '', ls); a.href = l.url; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.textContent = l.label; });
   }
   if (k) el('div', 'bstate', c).textContent = MARK_LABEL[k.mark] + (k.note ? '：' + k.note : '') + (k.relayed ? '・ボスが読みました' : '・ボス待ち');
-  const btn = (parent, cls, text, fn) => { const x = el('button', cls, parent); x.type = 'button'; x.textContent = text; x.addEventListener('click', fn); return x; };
+  const btn = (parent, cls, text, fn) => { const x = el('button', cls, parent); x.type = 'button'; x.dataset.k = 'a:' + text + ':' + b.id; x.textContent = text; x.addEventListener('click', fn); return x; };
   if (pageStuck === b.id && !k) {
     const row = el('div', 'stuckin', c);
     const inp = el('input', '', row); inp.type = 'text'; inp.maxLength = 200; inp.placeholder = 'ひとこと（空でも入ります）'; inp.setAttribute('aria-label', '詰まった理由');
@@ -2097,16 +2105,18 @@ function openBallPage(push) {
   if (push) { history.pushState(null, '', '#balls'); pagePushed = true; }
   pageEl.hidden = false;
   document.body.classList.add('bp-on');
+  BEHIND.forEach(id => document.getElementById(id)?.toggleAttribute('inert', true));
   drawBallPage(Date.now());
   pageEl.querySelector('.back').focus();
-  // 計測：ページを開いた回数（同じ日は1行にまとめて数える）
-  fetch('/api/balls/mark', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mark: 'open' }) }).catch(() => {});
+  // 計測：ボタンから開いた回数（同じ日は1行にまとめて数える）。読み込み直し・戻る・進むでは数えない
+  if (push) fetch('/api/balls/mark', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mark: 'open' }) }).catch(() => {});
 }
 function closeBallPage(fromHash) {
   if (!pageOpen) return;
   pageOpen = false; pageSel = ''; pageStuck = '';
   pageEl.hidden = true;
   document.body.classList.remove('bp-on');
+  BEHIND.forEach(id => document.getElementById(id)?.toggleAttribute('inert', false));
   if (!fromHash && location.hash === '#balls') {
     if (pagePushed) history.back();
     else history.replaceState(null, '', location.pathname + location.search);

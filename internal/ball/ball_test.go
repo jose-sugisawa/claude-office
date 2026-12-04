@@ -303,6 +303,14 @@ func TestOpenedAndWeekDone(t *testing.T) {
 	if st.WeekDone != 1 {
 		t.Errorf("今週済んだ（先週と取り消しは数えない）: %d", st.WeekDone)
 	}
+	// 同じ id をボスが置き直して別の印を付けても、前に済んだ分は減らさない
+	relay(s, "a")
+	s.Put([]Ball{{ID: "a", Title: "来週の分", Holder: You}})
+	s.SetMark("a", Later, "", ByOffice)
+	f, _ = s.Load()
+	if n := s.Stats(f).WeekDone; n != 1 {
+		t.Errorf("置き直したあとの今週済んだ: %d", n)
+	}
 	now = time.Date(2026, 12, 5, 9, 0, 0, 0, time.Local)
 	s.Opened()
 	f, _ = s.Load()
