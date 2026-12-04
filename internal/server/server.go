@@ -65,7 +65,10 @@ func Run(cfg Config, stdout, stderr io.Writer) error {
 		if err := bs.Put(demoBalls()); err != nil {
 			return err
 		}
-		if err := bs.SetMark("blog-read", ball.Stuck, "どこを直すか決めきれない", ""); err != nil {
+		if err := bs.SetMark("blog-images", ball.Stuck, "画像の出どころが分からない", ""); err != nil {
+			return err
+		}
+		if err := bs.SetMark("shop-banner", ball.Done, "", ""); err != nil { // ページの「今週済んだ」の見本
 			return err
 		}
 	} else if err := island.Ensure(cfg.Islands, island.Example); err != nil {

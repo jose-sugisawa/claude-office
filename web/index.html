@@ -583,13 +583,110 @@ code b.r,.onb b.r{color:#FFD27A}
 #card .others span{flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 #card .others em{font-style:normal;color:var(--mute);font-size:12px;white-space:nowrap}
 @media (max-width:560px){#card .balls dl{grid-template-columns:4em minmax(0,1fr)}}
+/* ボールのページ（#balls）：全部のボールを持っている人の3列で。ゴールまでの％は段から */
+#zoom .bp-in{display:flex;align-items:center;gap:6px}
+#zoom .bp-in[hidden]{display:none}
+#zoom .bp-in svg{display:block;shape-rendering:crispEdges}
+body.bp-on{overflow:hidden}
+#bpage{position:fixed;inset:0;z-index:32;background:#F3EBDD;color:var(--ink);overflow:auto;font-size:14px;line-height:1.55}
+#bpage[hidden]{display:none}
+#bpage svg{display:block;shape-rendering:crispEdges;flex:none}
+#bpage button{font:inherit;color:inherit;cursor:pointer}
+#bpage button:focus-visible{outline:3px solid var(--turn);outline-offset:2px}
+#bpage .bp-top{position:sticky;top:0;z-index:2;background:var(--night);color:#F4F1E8;display:flex;align-items:center;gap:14px;padding:12px 24px;min-height:64px;box-sizing:border-box}
+#bpage .back{background:var(--night2);border:0;color:#F4F1E8;font-weight:700;font-size:14px;min-height:40px;padding:0 14px;border-radius:10px;box-shadow:0 3px 0 #171A33;white-space:nowrap}
+#bpage .bp-top h2{font-size:20px;font-weight:800;margin:0;white-space:nowrap}
+#bpage .sum{display:flex;gap:12px;font-size:13px;color:var(--mute);flex-wrap:wrap}
+#bpage .sum b,#bpage .wk b{color:#F4F1E8}
+#bpage .sp{flex:1}
+#bpage .wk{font-size:13px;color:var(--mute);white-space:nowrap}
+#bpage .bp-goal{display:flex;align-items:center;gap:14px;padding:12px 24px;background:#fff;border-bottom:2px solid #E2D7C4}
+#bpage .bp-goal .gl{font-size:13px;font-weight:700;color:#6B5442;white-space:nowrap}
+#bpage .bp-goal b.big{font-size:26px;font-weight:800;line-height:1}
+#bpage .bp-goal .gbar{flex:1;max-width:520px;min-width:120px;height:12px;background:#E8DFD0;border-radius:6px;overflow:hidden}
+#bpage .bp-goal .gbar i{display:block;height:100%;background:#2F8A5A}
+#bpage .bp-goal small{font-size:12.5px;color:#6B5442}
+#bpage .bp-goal .wkm{display:none}
+#bpage .bp-seg{display:none}
+#bpage .bp-cols{display:grid;grid-template-columns:1.35fr 1fr 1fr;gap:20px;padding:22px 24px 40px;align-items:start}
+#bpage .col{display:flex;flex-direction:column;gap:10px;min-width:0;background:rgba(255,255,255,.35);border-radius:14px;padding:12px}
+#bpage .ch{display:flex;align-items:center;gap:8px;font-size:16px;font-weight:800;margin:0}
+#bpage .ch svg{width:21px;height:21px}
+#bpage .ch .cp{font-size:16px;color:#2F8A5A}
+#bpage .ch small{font-size:12.5px;font-weight:400;color:#6B5442;margin-left:auto;white-space:nowrap}
+#bpage .empty{font-size:13px;color:#8A7B6E;padding:4px 2px}
+#bpage .bc{background:#fff;border-radius:10px;box-shadow:0 2px 0 rgba(42,30,26,.35);padding:10px 12px;display:flex;flex-direction:column;gap:4px;border:2px solid transparent;cursor:pointer}
+#bpage .bc.urg{border-color:var(--turn)}
+#bpage .bc.stk{border-color:#A0522D}
+#bpage .bc.later{opacity:.6}
+#bpage .bc.open{cursor:default;gap:6px}
+#bpage .bc .h{display:flex;align-items:center;gap:7px}
+#bpage .bc .t{font-weight:700;font-size:14px;flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;background:none;border:0;padding:0;text-align:left;border-radius:4px}
+#bpage .bc.open .t{white-space:normal;overflow-wrap:anywhere}
+#bpage .flag{font-size:12px;font-weight:700;padding:0 7px;border-radius:5px;white-space:nowrap}
+#bpage .flag.u{background:#FFE9C7;color:#A04A0C}
+#bpage .flag.s{background:#F3DED2;color:#8A3A1C}
+#bpage .flag.z{background:#E7E8EE;color:#5B6178}
+#bpage .bc .who{font-size:12px;color:#6B5442;display:flex;gap:6px;align-items:center}
+#bpage .bc .ses{font-weight:700;color:var(--ink);overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#bpage .pg{display:flex;align-items:center;gap:7px;font-size:12px;color:#6B5442;min-width:0}
+#bpage .pg .pc{font-size:15px;font-weight:800;color:var(--ink);min-width:2.6em;text-align:right}
+#bpage .pg .pc.none{color:#A89B8E}
+#bpage .pg .lb{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;min-width:0}
+#bpage .sb{display:flex;gap:2px;width:84px;height:8px;flex:none;box-sizing:border-box}
+#bpage .sb i{flex:1;background:#E2D7C4;border-radius:1px}
+#bpage .sb i.on{background:#2F8A5A}
+#bpage .sb.none{border:1px dashed #C9BDA6;border-radius:2px}
+#bpage .ln{display:grid;grid-template-columns:2.6em minmax(0,1fr);gap:0 6px;font-size:12.5px;margin:0}
+#bpage .ln dt{color:#8A7B6E}
+#bpage .ln dd{margin:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#bpage .ln dd.stuck{color:#8A3A1C}
+#bpage .bc.open .ln{grid-template-columns:4.2em minmax(0,1fr)}
+#bpage .bc.open .ln dd{white-space:normal;overflow-wrap:anywhere}
+#bpage .links{display:flex;gap:12px;flex-wrap:wrap;font-size:12.5px}
+#bpage .links a{color:#2F5FB3}
+#bpage .bstate{font-size:12.5px;color:#6B5442}
+#bpage .acts{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:4px}
+#bpage .acts button{font-size:12.5px;font-weight:700;min-height:32px;padding:0 11px;border:0;border-radius:8px;background:var(--night2);color:#F4F1E8;box-shadow:0 2px 0 #171A33}
+#bpage .acts button.p{background:#FFD27A;color:var(--ink);box-shadow:0 2px 0 #B5843A}
+#bpage .acts .gap{flex:1}
+#bpage .stuckin{display:flex;gap:6px;flex-wrap:wrap}
+#bpage .stuckin input{flex:1;min-width:10em;font:inherit;font-size:16px;padding:4px 8px;border:2px solid #FFD27A;border-radius:8px}
+#bpage .bc.done{cursor:default;flex-direction:row;align-items:center;gap:8px}
+#bpage .bc.done s{flex:1;min-width:0;color:#6E7590;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#bpage .bc.done .hop{transform:translateY(-4px)}
+#bpage .undo{font-size:12px;font-weight:700;border:0;border-radius:6px;padding:0 10px;min-height:28px;background:#FFD27A}
+@media (max-width:560px){
+  #zoom .bp-in .w{display:none}
+  #bpage .bp-top{padding:10px 14px;gap:10px;min-height:56px}
+  #bpage .bp-top h2{font-size:18px}
+  #bpage .back span,#bpage .sum .hd,#bpage .wk{display:none}
+  #bpage .sum{font-size:12px;gap:8px}
+  #bpage .bp-goal{padding:10px 14px;gap:6px 10px;flex-wrap:wrap}
+  #bpage .bp-goal b.big{font-size:22px}
+  #bpage .bp-goal small{flex-basis:100%}
+  #bpage .bp-goal .wkm{display:inline}
+  #bpage .bp-seg{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;margin:12px 14px 0;background:#E2D7C4;border-radius:12px;padding:4px}
+  #bpage .bp-seg button{border:0;background:none;font-weight:700;font-size:13.5px;min-height:40px;border-radius:9px;color:#6B5442;display:flex;gap:6px;justify-content:center;align-items:center;white-space:nowrap}
+  #bpage .bp-seg button[aria-selected=true]{background:#fff;color:var(--ink);box-shadow:0 2px 0 rgba(42,30,26,.25)}
+  #bpage .bp-cols{display:block;padding:12px 14px 32px}
+  #bpage .col{background:none;padding:0}
+  #bpage .col:not(.on){display:none}
+  #bpage .col .ch{display:none}
+}
 @media (prefers-reduced-motion: reduce){*{animation:none!important}}
 </style>
 </head>
 <body>
 <div id="strip" aria-hidden="true"></div>
 <div id="err" role="alert"></div>
-<div id="zoom" role="group" aria-label="部屋の大きさ"><button type="button" data-z="-" aria-label="小さくする">−</button><span></span><button type="button" data-z="+" aria-label="大きくする">＋</button><button type="button" data-z="fit" aria-pressed="false" title="全部の島が1画面に入る大きさにする">全体</button></div>
+<div id="zoom" role="group" aria-label="部屋の大きさ"><button type="button" data-z="-" aria-label="小さくする">−</button><span></span><button type="button" data-z="+" aria-label="大きくする">＋</button><button type="button" data-z="fit" aria-pressed="false" title="全部の島が1画面に入る大きさにする">全体</button><button type="button" id="ballpage-btn" class="bp-in" hidden title="全部のボールを1枚で見る"></button></div>
+<section id="bpage" hidden role="dialog" aria-modal="true" aria-labelledby="bp-h">
+  <header class="bp-top"><button type="button" class="back" aria-label="オフィスに戻る">← <span>オフィス</span></button><h2 id="bp-h">ボール</h2><div class="sum"></div><span class="sp"></span><div class="wk"></div></header>
+  <div class="bp-goal"></div>
+  <div class="bp-seg" role="tablist" aria-label="持っている人"></div>
+  <div class="bp-cols"></div>
+</section>
 <div id="stage"><div id="room"></div></div>
 <div id="toast" role="status" aria-live="polite"></div>
 <div id="ghost" aria-hidden="true"><div class="fig"></div><div class="to"></div></div>
@@ -1343,6 +1440,7 @@ function render(members, now) {
   }
   if (selectedKey) fillCard(now);
   if (card.dataset.mode === 'ball') fillBallCard();
+  drawBallPage(now);
 }
 
 function fit() {
@@ -1453,6 +1551,8 @@ document.addEventListener('keydown', e => {
   else if (!dboxEl.hidden) trayEsc();
   else if (drag) cancelDrag();
   else if (mv) cancelMove();
+  else if (pageOpen && pageSel) { const id = pageSel; pageSel = ''; pageSig = ''; drawBallPage(Date.now()); pageEl.querySelector(`[data-k="${CSS.escape('b:' + id)}"]`)?.focus(); }
+  else if (pageOpen) closeBallPage(false);
   else if (card.dataset.mode === 'island') closeIsland();
   else if (card.dataset.mode === 'ball') closeBallCard();
   else if (selectedKey) select(selectedKey);
@@ -1667,7 +1767,7 @@ function fillBalls(box, list, selId) {
   el('span', '', bh).textContent = HOLDER_LABEL[b.holder] + 'のボール' + (list.length > 1 ? '（' + list.length + 'つ）' : '') + (b.created ? '・' + ballDays(b) : '');
   if (b.urgent) el('span', 'urg', bh).textContent = '急ぎ';
   const dl = el('dl', '', box);
-  [['タスク', b.title, 't'], ['どこまで', b.progress], ['なぜ', b.why]].forEach(([dt, dd, cls]) => {
+  [['タスク', b.title, 't'], ['どこまで', b.progress], ['なぜ', b.next ? (b.why ? b.why + ' → ' : '→ ') + b.next : b.why]].forEach(([dt, dd, cls]) => {
     if (!dd) return;
     el('dt', '', dl).textContent = dt;
     el('dd', cls || '', dl).textContent = dd;
@@ -1733,7 +1833,7 @@ function redrawBalls() { render(lastMembers, Date.now()); }
 // 印を付ける・外す（mark が空なら取り消し）。先に画面を変え、送れなかったら戻す
 // 同じボールの印は1つずつ順に送る（済んだ→取り消すを続けて押しても、サーバーで順が入れ替わらないように）
 const markQueue = new Map();
-function markBall(id, mark, note) {
+function markBall(id, mark, note, by) {
   const b = BALLS.find(x => x.id === id);
   if (!b) return;
   const prev = MARKS[id];
@@ -1743,7 +1843,7 @@ function markBall(id, mark, note) {
     if (p) goneBall.set(b.session.toLowerCase(), { holder: p.holder, until: Date.now() + 900 });
   }
   MARKS = { ...MARKS };
-  if (mark) MARKS[id] = { mark, note: (note || '').trim(), at: Date.now(), by: 'office', relayed: false };
+  if (mark) MARKS[id] = { mark, note: (note || '').trim(), at: Date.now(), by: by || 'office', relayed: false };
   else delete MARKS[id];
   if (mark === 'done') { justDone.set(id, Date.now() + UNDO_MS); setTimeout(redrawBalls, 950); setTimeout(redrawBalls, UNDO_MS + 50); }
   else justDone.delete(id);
@@ -1752,7 +1852,7 @@ function markBall(id, mark, note) {
   ballsSeq++;
   ballsBusy++;
   const run = (markQueue.get(id) || Promise.resolve()).then(async () => {
-    const r = await fetch('/api/balls/mark', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, mark, note: note || '' }) });
+    const r = await fetch('/api/balls/mark', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, mark, note: note || '', by: by || 'office' }) });
     if (!r.ok) throw new Error(await r.text());
   });
   const tail = run.catch(() => {});
@@ -1780,14 +1880,269 @@ async function loadBalls() {
     if (!r.ok || ballsBusy || seq !== ballsSeq) return;
     const j = await r.json();
     if (ballsBusy || seq !== ballsSeq) return;
-    const sig = JSON.stringify([j.balls, j.marks]);
+    const sig = JSON.stringify([j.balls, j.marks, j.stats?.weekDone]);
     if (sig === ballsSig) return;
     ballsSig = sig;
+    STATS = j.stats || null;
     BALLS = j.balls || [];
     MARKS = j.marks || {};
     redrawBalls();
   } catch (e) {}
 }
+
+// ---- ボールのページ（#balls）：全部のボールを「あなた｜係｜外」の3列で。ゴールまでの％は段（step / steps）から出す ----
+// オフィスの上に全画面で重ねる。URL は #balls だけ（サーバーの道は増やさない）。済んだ印のボールは％にも数にも入れない
+const pageEl = document.getElementById('bpage'), pageBtn = document.getElementById('ballpage-btn');
+const PAGE_COLS = ['you', 'crew', 'outside'];
+const BEHIND = ['stage', 'zoom', 'card']; // ページを開いているあいだ触れないようにする、後ろのオフィス
+const narrowMq = matchMedia('(max-width:560px)');
+let pageOpen = false, pagePushed = false, pageSig = '', pageTab = 'you', pageSel = '', pageStuck = '', pageDraft = '', STATS = null;
+function ballPct(b) { return b.steps ? Math.round((b.step || 0) / b.steps * 100) : null; }
+// 段の合計で割る（段の多いボールほど重い）。段の無いボールは数えず、件数だけ返す
+function stepSum(bs) {
+  const a = bs.filter(b => b.steps);
+  const d = a.reduce((t, b) => t + (b.step || 0), 0), n = a.reduce((t, b) => t + b.steps, 0);
+  return { d, n, p: n ? Math.round(d / n * 100) : null, none: bs.length - a.length };
+}
+// 次の一手：next が無い前からのボールは、why の「→」の後ろを次の一手として読む
+function whyNext(b) {
+  if (b.next) return [b.why || '', b.next];
+  const i = (b.why || '').indexOf('→');
+  return i < 0 ? [b.why || '', ''] : [b.why.slice(0, i).trim(), b.why.slice(i + 1).trim()];
+}
+// 放置：つながるセッションがオフィスで放置なら、その時間
+function idleOf(b, now) {
+  if (!b.session) return '';
+  const m = lastList.find(x => sameSession(b, x.name) && !x.boss);
+  return m && m.state === 'sleep' ? dur(now - m.since) : '';
+}
+function liveBalls() { return BALLS.filter(b => !isDone(b)); }
+// 列の中：詰まった → 放置 → 急ぎ → 古い順（サーバーの並び）。あとでは下に。済んだは取り消せるあいだだけ残す
+function pageCol(holder, now) {
+  return BALLS.map((b, i) => ({ b, i })).filter(({ b }) => b.holder === holder && (!isDone(b) || justDone.has(b.id)))
+    .map(x => { const k = markOf(x.b); return { ...x, k, idle: idleOf(x.b, now), done: justDone.has(x.b.id) }; })
+    .map(x => ({ ...x, rank: x.done ? (x.idle ? 1 : x.b.urgent ? 2 : 3) : x.k?.mark === 'later' ? 9 : x.k?.mark === 'stuck' ? 0 : x.idle ? 1 : x.b.urgent ? 2 : 3 }))
+    .sort((a, c) => a.rank - c.rank || a.i - c.i);
+}
+function drawPageBtn() {
+  const n = liveBalls().length;
+  pageBtn.hidden = !n;
+  const sig = String(n);
+  if (pageBtn.dataset.sig === sig) return;
+  pageBtn.dataset.sig = sig;
+  pageBtn.innerHTML = ballSvg('you') + '<span><span class="w">ボール </span>' + n + '</span>';
+  pageBtn.setAttribute('aria-label', 'ボールのページを開く（' + n + '件）');
+}
+function drawBallPage(now) {
+  drawPageBtn();
+  if (!pageOpen) return;
+  for (const [id, until] of justDone) if (now >= until) justDone.delete(id);
+  const live = liveBalls();
+  const cols = PAGE_COLS.map(h => ({ h, rows: pageCol(h, now), sum: stepSum(live.filter(b => b.holder === h)), n: live.filter(b => b.holder === h).length }));
+  const all = stepSum(live);
+  const stuckN = live.filter(b => markOf(b)?.mark === 'stuck').length, idleN = live.filter(b => idleOf(b, now)).length;
+  const week = STATS ? STATS.weekDone || 0 : 0;
+  const sig = JSON.stringify([cols.map(c => [c.h, c.n, c.sum, c.rows.map(r => [r.b, r.k, r.idle, r.done, ballDays(r.b)])]), all, stuckN, idleN, week, pageTab, pageSel, pageStuck]);
+  if (sig === pageSig) return;
+  // 「詰まった」のひとことを打っているあいだは作り直さない（変換中の文字やカーソルが消えないように）。欄を離れたら描き直す
+  const typing = pageEl.querySelector('.stuckin input');
+  if (typing && typing === document.activeElement && !typing.dataset.sent) {
+    // 欄を離れたら描き直す。同じ行の［入れる］［やめる］へ移るときは、そのボタンが描き直すので待つ（押しているあいだに作り直さない）
+    if (!typing.dataset.wait) {
+      typing.dataset.wait = '1';
+      typing.addEventListener('blur', e => { if (!typing.closest('.stuckin').contains(e.relatedTarget)) { pageSig = ''; drawBallPage(Date.now()); } }, { once: true });
+    }
+    return;
+  }
+  pageSig = sig;
+  const act = pageEl.contains(document.activeElement) ? document.activeElement : null;
+  const focused = act ? act.dataset.k || '' : '', focusedId = act ? act.closest('.bc')?.dataset.id || '' : '';
+  // 札が消えたとき（済んだの取り消し期限が過ぎたなど）は、同じ列の同じ位置の札へ
+  const colOf = act ? [...pageEl.querySelectorAll('.bp-cols .col')].indexOf(act.closest('.col')) : -1;
+  const posOf = colOf >= 0 ? [...act.closest('.col').querySelectorAll('.bc')].indexOf(act.closest('.bc')) : -1;
+
+  pageEl.querySelector('#bp-h').textContent = 'ボール ' + live.length;
+  const sum = pageEl.querySelector('.sum');
+  sum.replaceChildren();
+  const part = (label, n, cls) => { const s = el('span', cls || '', sum); s.append(label + ' '); el('b', '', s).textContent = n; };
+  cols.forEach(c => part(HOLDER_LABEL[c.h], c.n, 'hd'));
+  if (stuckN) part('詰まった', stuckN);
+  if (idleN) part('放置', idleN);
+  const wk = pageEl.querySelector('.wk');
+  wk.replaceChildren('今週済んだ ');
+  el('b', '', wk).textContent = week;
+  wk.append(' 件');
+
+  const goal = pageEl.querySelector('.bp-goal');
+  goal.replaceChildren();
+  el('span', 'gl', goal).textContent = 'ゴールまで';
+  el('b', 'big', goal).textContent = all.p == null ? '—' : all.p + '%';
+  if (all.p != null) el('i', '', el('span', 'gbar', goal)).style.width = all.p + '%';
+  const sm = el('small', '', goal);
+  sm.textContent = all.p == null ? (live.length ? '段のあるボールはまだありません' : 'ボールはありません')
+    : '段の合計 ' + all.d + ' / ' + all.n + ' で計算' + (all.none ? '（段なし ' + all.none + ' 件は数えない）' : '');
+  el('span', 'wkm', sm).textContent = '・今週済んだ ' + week + ' 件';
+
+  const seg = pageEl.querySelector('.bp-seg');
+  seg.replaceChildren();
+  cols.forEach(c => {
+    const t = el('button', '', seg); t.type = 'button'; t.setAttribute('role', 'tab'); t.dataset.k = 'tab:' + c.h;
+    t.setAttribute('aria-selected', String(pageTab === c.h));
+    t.innerHTML = ballSvg(c.h);
+    t.append(HOLDER_LABEL[c.h] + ' ' + (c.sum.p != null ? c.sum.p + '%' : c.n + '件'));
+    t.addEventListener('click', () => { pageTab = c.h; pageSig = ''; drawBallPage(Date.now()); });
+  });
+
+  const box = pageEl.querySelector('.bp-cols');
+  box.replaceChildren();
+  cols.forEach(c => {
+    const col = el('section', 'col' + (pageTab === c.h ? ' on' : ''), box);
+    col.setAttribute('aria-label', HOLDER_LABEL[c.h] + 'のボール');
+    const ch = el('h3', 'ch', col);
+    ch.innerHTML = ballSvg(c.h);
+    ch.append(HOLDER_LABEL[c.h]);
+    if (c.sum.p != null) el('span', 'cp', ch).textContent = c.sum.p + '%';
+    el('small', '', ch).textContent = c.n + ' 件' + (c.sum.p != null ? '・段 ' + c.sum.d + '/' + c.sum.n : '');
+    if (!c.rows.length) el('div', 'empty', col).textContent = 'なし';
+    c.rows.forEach(r => pageCard(col, r));
+  });
+  if (focused || focusedId) {
+    const id = focused.slice(2), other = focused.startsWith('b:') ? 'u:' + id : focused.startsWith('u:') ? 'b:' + id : '';
+    const q = k => k && pageEl.querySelector(`[data-k="${CSS.escape(k)}"]`);
+    const col = colOf >= 0 ? pageEl.querySelectorAll('.bp-cols .col')[colOf] : null;
+    const near = () => { const ts = col ? [...col.querySelectorAll('.bc .t, .bc .undo')] : []; return ts[posOf] || ts[ts.length - 1]; };
+    (q(focused) || q(other) || q(focusedId && 'b:' + focusedId) || q(focusedId && 'u:' + focusedId) || near() || pageEl.querySelector('.back'))?.focus();
+  }
+}
+function pageCard(col, { b, k, idle, done }) {
+  if (done) {
+    const c = el('div', 'bc done', col);
+    el('span', 'hop', c).innerHTML = reduceMotion.matches ? '' : ballSvg(b.holder);
+    el('s', '', c).textContent = b.title;
+    const u = el('button', 'undo', c); u.type = 'button'; u.dataset.k = 'u:' + b.id; u.textContent = '取り消す';
+    u.addEventListener('click', () => markBall(b.id, '', '', 'page'));
+    return;
+  }
+  const open = pageSel === b.id, stuck = k?.mark === 'stuck';
+  const c = el('article', 'bc' + (b.urgent ? ' urg' : '') + (stuck ? ' stk' : '') + (k?.mark === 'later' ? ' later' : '') + (open ? ' open' : ''), col);
+  c.dataset.id = b.id;
+  const h = el('div', 'h', c);
+  h.insertAdjacentHTML('beforeend', ballSvg(b.holder) + (stuck ? BRICK : ''));
+  const t = el('button', 't', h); t.type = 'button'; t.dataset.k = 'b:' + b.id; t.textContent = b.title;
+  t.setAttribute('aria-expanded', String(open));
+  t.title = '押すと開く。D 済んだ・L あとで・S 詰まった・C コピー';
+  if (b.urgent) el('span', 'flag u', h).textContent = '急ぎ';
+  if (stuck) el('span', 'flag s', h).textContent = '詰まった';
+  if (idle) el('span', 'flag z', h).textContent = '放置 ' + idle;
+  if (k?.mark === 'later') el('span', 'flag z', h).textContent = 'あとで';
+  const who = el('div', 'who', c);
+  el('span', 'ses', who).textContent = b.session || '手作業';
+  if (b.created) el('span', '', who).textContent = ballDays(b);
+  const pg = el('div', 'pg', c), p = ballPct(b);
+  el('span', 'pc' + (p == null ? ' none' : ''), pg).textContent = p == null ? '—' : p + '%';
+  const sb = el('span', 'sb' + (p == null ? ' none' : ''), pg);
+  for (let i = 0; i < (b.steps || 0); i++) el('i', i < (b.step || 0) ? 'on' : '', sb);
+  el('span', 'lb', pg).textContent = p == null ? '段なし' : (b.step || 0) + '/' + b.steps + (b.stepLabel ? ' ' + b.stepLabel : '');
+  const [why, next] = whyNext(b);
+  const dl = el('dl', 'ln', c);
+  if (open && b.progress) { el('dt', '', dl).textContent = 'どこまで'; el('dd', '', dl).textContent = b.progress; }
+  el('dt', '', dl).textContent = 'なぜ';
+  el('dd', stuck && k.note ? 'stuck' : '', dl).textContent = stuck && k.note ? k.note : why || '—';
+  el('dt', '', dl).textContent = '次';
+  el('dd', '', dl).textContent = next || '—';
+  c.addEventListener('click', e => {
+    if (e.target.closest('a,input,.acts,.stuckin') || (e.target.closest('button') && e.target.closest('button') !== t)) return;
+    if (open && !e.target.closest('.t')) return;
+    pageSel = open ? '' : b.id; pageStuck = ''; pageSig = ''; drawBallPage(Date.now());
+    pageEl.querySelector(`[data-k="${CSS.escape('b:' + b.id)}"]`)?.focus();
+  });
+  if (!open) return;
+  if (b.links?.length) {
+    const ls = el('div', 'links', c);
+    b.links.forEach(l => { const a = el('a', '', ls); a.href = l.url; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.textContent = l.label; });
+  }
+  if (k) el('div', 'bstate', c).textContent = MARK_LABEL[k.mark] + (k.note ? '：' + k.note : '') + (k.relayed ? '・ボスが読みました' : '・ボス待ち');
+  const btn = (parent, cls, text, fn) => { const x = el('button', cls, parent); x.type = 'button'; x.dataset.k = 'a:' + text + ':' + b.id; x.textContent = text; x.addEventListener('click', fn); return x; };
+  if (pageStuck === b.id && !k) {
+    const row = el('div', 'stuckin', c);
+    const inp = el('input', '', row); inp.type = 'text'; inp.maxLength = 200; inp.placeholder = 'ひとこと（空でも入ります）'; inp.setAttribute('aria-label', '詰まった理由');
+    inp.value = pageDraft;
+    inp.addEventListener('input', () => { pageDraft = inp.value; });
+    // 送ったら欄を閉じてタスク名へ戻す（欄が残って Enter でもう一度送られないように）
+    const send = () => { if (inp.dataset.sent) return; inp.dataset.sent = '1'; pageStuck = ''; pageDraft = ''; markBall(b.id, 'stuck', inp.value, 'page'); };
+    const acts = el('div', 'acts', row);
+    // Safari・Firefox は押したボタンにフォーカスを移さないので、押す前に欄の blur で作り直されないよう mousedown を止める
+    [btn(acts, 'p', '入れる', send), btn(acts, '', 'やめる', () => { inp.dataset.sent = '1'; pageStuck = ''; pageSig = ''; drawBallPage(Date.now()); })]
+      .forEach(x => x.addEventListener('mousedown', e => e.preventDefault()));
+    inp.addEventListener('keydown', e => {
+      if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); send(); }
+      if (e.key === 'Escape') { e.stopPropagation(); pageStuck = ''; pageSig = ''; drawBallPage(Date.now()); pageEl.querySelector(`[data-k="${CSS.escape('b:' + b.id)}"]`)?.focus(); }
+    });
+    setTimeout(() => { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); }, 0);
+    return;
+  }
+  const acts = el('div', 'acts', c);
+  if (!k?.relayed) {
+    btn(acts, 'p', '済んだ', () => markBall(b.id, 'done', '', 'page'));
+    if (!k) {
+      btn(acts, '', 'あとで', () => markBall(b.id, 'later', '', 'page'));
+      btn(acts, '', '詰まった', () => pageAskStuck(b.id));
+    } else btn(acts, '', '取り消す', () => markBall(b.id, '', '', 'page'));
+  }
+  el('span', 'gap', acts);
+  if (b.session) btn(acts, '', '開く', () => copyText(b.session, b.session + ' をコピーしました。ターミナルでこの名前のタブを開いてください'));
+  if (b.copy) btn(acts, '', 'コピー', () => copyText(b.copy, 'コピーしました'));
+}
+function pageAskStuck(id) {
+  if (pageStuck !== id) pageDraft = '';
+  pageSel = id; pageStuck = id; pageSig = '';
+  drawBallPage(Date.now());
+}
+// 札のタスク名で押すキー（D 済んだ・L あとで・S 詰まった・C コピー）。オフィスの行と同じ
+pageEl.addEventListener('keydown', e => {
+  const t = e.target.closest?.('.bc .t');
+  if (!t || e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return;
+  const id = t.closest('.bc').dataset.id, b = BALLS.find(x => x.id === id);
+  if (!b) return;
+  const k = e.key.toLowerCase();
+  if (k === 'c' && b.copy) { copyText(b.copy, 'コピーしました'); e.preventDefault(); return; }
+  if (markOf(b)?.relayed) return;
+  if (k === 'd' && !isDone(b)) markBall(id, 'done', '', 'page');
+  else if (k === 'l' && !markOf(b)) markBall(id, 'later', '', 'page');
+  else if (k === 's' && !markOf(b)) pageAskStuck(id);
+  else return;
+  e.preventDefault();
+});
+function openBallPage(push) {
+  if (pageOpen) return;
+  pageOpen = true; pageSig = ''; pageSel = ''; pageStuck = ''; pageTab = 'you';
+  if (push) { history.pushState(null, '', '#balls'); pagePushed = true; }
+  pageEl.hidden = false;
+  document.body.classList.add('bp-on');
+  BEHIND.forEach(id => document.getElementById(id)?.toggleAttribute('inert', true));
+  drawBallPage(Date.now());
+  pageEl.querySelector('.back').focus();
+  // 計測：ボタンから開いた回数（同じ日は1行にまとめて数える）。読み込み直し・戻る・進むでは数えない
+  if (push) fetch('/api/balls/mark', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mark: 'open' }) }).catch(() => {});
+}
+function closeBallPage(fromHash) {
+  if (!pageOpen) return;
+  pageOpen = false; pageSel = ''; pageStuck = '';
+  pageEl.hidden = true;
+  document.body.classList.remove('bp-on');
+  BEHIND.forEach(id => document.getElementById(id)?.toggleAttribute('inert', false));
+  if (!fromHash && location.hash === '#balls') {
+    if (pagePushed) history.back();
+    else history.replaceState(null, '', location.pathname + location.search);
+  }
+  pagePushed = false;
+  if (!pageBtn.hidden) pageBtn.focus();
+}
+pageBtn.addEventListener('click', () => openBallPage(true));
+pageEl.querySelector('.back').addEventListener('click', () => closeBallPage(false));
+addEventListener('hashchange', () => { if (location.hash === '#balls') openBallPage(false); else closeBallPage(true); });
+narrowMq.addEventListener('change', () => { pageSig = ''; drawBallPage(Date.now()); });
+if (location.hash === '#balls') openBallPage(false);
 
 // ---- 判断箱：ボスが置いた問いに答え、係への指示を出す（decisions.json。ボスが読んで係に伝える） ----
 // 壁の下にモチが立つ。答え待ちが増えるほど大きくなって落ち着きがなくなり、押すと決裁トレイ（1件ずつ決める窓）が開く
