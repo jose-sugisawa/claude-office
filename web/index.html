@@ -243,6 +243,7 @@ code b.r,.onb b.r{color:#FFD27A}
 .cell.pending .crew{opacity:.6;outline:3px dashed #FFD27A;outline-offset:6px;border-radius:6px}
 .cell.pending .tag{border:2px dashed #C9962E;background:#FFF6E2}
 .draghint{color:#6B5442;font-size:13px;font-weight:700}
+.draghint.warphint{color:var(--ink)} /* 床の上でも読めるように、看板の島名と同じ濃さ */
 #move{position:fixed;inset:0;z-index:45;background:rgba(12,14,32,.55);display:flex;align-items:center;justify-content:center;padding:16px}
 #move[hidden]{display:none}
 #move .box{width:min(580px,100%);box-sizing:border-box;background:var(--night);color:#F4F1E8;border:3px solid var(--night2);border-radius:18px;box-shadow:0 10px 0 rgba(0,0,0,.35);padding:20px 22px 22px;display:flex;flex-direction:column;gap:12px}
@@ -687,11 +688,12 @@ let ISLANDS = [OTHER], islandsSig = '', rawIslands = [];
 // Warp の同じタブにいるセッションは同じ島に座る（サーバーが m.warp にタブを入れる）。
 // タブの人の名前が作った島に当てはまれば、いちばん多く当てはまる島へ全員を。当てはまらなければ、タブごとに島を作る（AUTO）
 let AUTO = [];
+const WARP_SEAT_NOTE = 'この人の島は Warp のタブで決まります。動かすには、Warp でペインを別のタブへ移してください。';
 const WARP_HEX = { red: '#D9534F', green: '#3FB36B', yellow: '#E3B341', blue: '#4C7FD6', magenta: '#9B6FC2', cyan: '#3FA7A2' };
 function headOf(name) { const at = name.indexOf('@'); return (at > 0 ? name.slice(0, at) : name).trim(); }
 function warpNote() {
   const t = document.getElementById('toast');
-  t.textContent = 'Warp のタブで座っています。Warp でペインを別のタブへ移すと、島も移ります';
+  t.textContent = WARP_SEAT_NOTE;
   t.classList.add('show');
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => t.classList.remove('show'), 3500);
@@ -1317,7 +1319,7 @@ function build(list) {
     el('small', '', sign).textContent = members.length + '人';
     signDays.set(isl.id, el('span', 'day', sign));
     if (!members.length) { el('div', 'abs empty', box, { left: '24px', top: '58px' }).textContent = 'いまはだれもいません'; continue; }
-    if (isl.warp) el('div', 'abs draghint', box, { right: '16px', top: '6px' }).textContent = 'Warp のタブ';
+    if (isl.warp) { const h = el('div', 'abs draghint warphint', box, { right: '16px', top: '6px' }); h.textContent = 'Warp のタブで並ぶ'; h.title = WARP_SEAT_NOTE; }
     if (isl.id === OTHER.id && members.length) el('div', 'abs draghint', box, { right: '16px', top: '6px' }).textContent = rawIslands.length ? '島へドラッグで移せます' : '「＋ 島を作る」へドラッグで、島を作って移せます';
     members.forEach((m, i) => buildCell(box, m, 6 + (i % PER_ROW) * CELL_W, 50 + Math.floor(i / PER_ROW) * CELL_H));
   }
