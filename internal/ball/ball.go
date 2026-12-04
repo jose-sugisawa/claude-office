@@ -85,7 +85,8 @@ type Event struct {
 	By   string `json:"by"`
 	At   int64  `json:"at"`
 	Wait int64  `json:"wait,omitempty"`
-	N    int    `json:"n,omitempty"` // open のとき、その日に開いた回数
+	N    int    `json:"n,omitempty"`   // open のとき、その日に開いた回数
+	Was  string `json:"was,omitempty"` // 付け替える前の、ボスがまだ読んでいない印（今週済んだを数えるため）
 }
 
 // File は balls.json の中身。Seen はボールを初めて置いた時刻（ミリ秒・計測用）。
@@ -250,13 +251,14 @@ func (s *Store) SetMark(id, mark, note, by string) error {
 			f.Marks[id] = Mark{Mark: mark, Note: note, At: now, By: by}
 		}
 		ev := Event{ID: id, Mark: mark, By: by, At: now}
+		if had {
+			ev.Was = old.Mark
+		}
 		if seen, ok := f.Seen[id]; ok && now > seen {
 			ev.Wait = now - seen
 		}
 		f.Log = append(f.Log, ev)
-		if len(f.Log) > keepLog {
-			f.Log = append([]Event(nil), f.Log[len(f.Log)-keepLog:]...)
-		}
+		f.Log = trimLog(f.Log, now)
 		return nil
 	})
 }
@@ -277,9 +279,7 @@ func (s *Store) Opened() error {
 			}
 		}
 		f.Log = append(f.Log, Event{Mark: Open, By: ByPage, At: now.UnixMilli(), N: 1})
-		if len(f.Log) > keepLog {
-			f.Log = append([]Event(nil), f.Log[len(f.Log)-keepLog:]...)
-		}
+		f.Log = trimLog(f.Log, now.UnixMilli())
 		return nil
 	})
 }
@@ -333,28 +333,29 @@ func (s *Store) Stats(f File) Stats {
 		last[e.ID] = e
 	}
 	var waits []int64
-	// 今週済んだ：log を順に追って、済んだになった回数を数える。済んだのまま重ねた印（画面とチャットの両方など）は1回、
-	// 取り消したら引く。同じ id をボスが置き直して別の印を付けても、前に済んだ分は減らさない
+	// 今週済んだ：log を順に追って、済んだになった回数を数える。印の付け替えは Was（前の、まだ読まれていない印）で見る。
+	// - 済んだの上に済んだ（画面とチャットの両方など）は1回
+	// - 済んだを取り消す・ほかの印に付け替えたら引く
+	// - ボスが読んで置き直したボール（前の印は消えている）にもう一度済んだを付けたら、また1回
 	weekDone := 0
-	doneNow := map[string]bool{} // id → 最後の印が済んだで、それを今週に数えたか
+	doneNow := map[string]bool{} // id → いま済んだの印が付いていて、それを今週に数えたか
 	for _, e := range f.Log {
 		if e.ID == "" {
 			continue
 		}
 		counted, wasDone := doneNow[e.ID]
+		reDone := wasDone && (e.Was == Done || e.Was == "" && e.Mark == "") // Was の無い前からの log の取り消しも、済んだの取り消しとして読む
 		switch {
-		case e.Mark == Done && wasDone:
+		case e.Mark == Done && reDone:
 		case e.Mark == Done:
 			doneNow[e.ID] = e.At >= week
 			if e.At >= week {
 				weekDone++
 			}
-		case e.Mark == "" && wasDone:
-			if counted {
+		default:
+			if reDone && counted {
 				weekDone--
 			}
-			delete(doneNow, e.ID)
-		default:
 			delete(doneNow, e.ID)
 		}
 	}
@@ -495,6 +496,19 @@ func clean(b *Ball) error {
 		}
 	}
 	return nil
+}
+
+// trimLog は log を keepLog 行に切る。ただし直近8日の行は切らない（7日の計測と今週済んだが減らないように）。
+func trimLog(log []Event, now int64) []Event {
+	if len(log) <= keepLog {
+		return log
+	}
+	cut := len(log) - keepLog
+	keep := now - 8*24*time.Hour.Milliseconds()
+	for cut > 0 && log[cut-1].At >= keep {
+		cut--
+	}
+	return append([]Event(nil), log[cut:]...)
 }
 
 func find(bs []Ball, id string) *Ball {

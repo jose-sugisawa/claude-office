@@ -326,11 +326,51 @@ func TestOpenedAndWeekDone(t *testing.T) {
 	if n := s.Stats(f).WeekDone; n != base {
 		t.Errorf("取り消したあと: %d（前 %d）", n, base)
 	}
+	// 済んだを詰まったに付け替えたら引く
+	s.SetMark("d", Done, "", ByOffice)
+	s.SetMark("d", Stuck, "", ByChat)
+	f, _ = s.Load()
+	if n := s.Stats(f).WeekDone; n != base {
+		t.Errorf("詰まったに付け替えたあと: %d（前 %d）", n, base)
+	}
+	// ボスが読んで置き直したボールに、もう一度済んだを付けたら数える
+	s.SetMark("d", "", "", ByOffice)
+	s.SetMark("d", Done, "", ByOffice)
+	relay(s, "d")
+	s.Put([]Ball{{ID: "d", Title: "w", Holder: You}})
+	s.SetMark("d", Done, "", ByOffice)
+	f, _ = s.Load()
+	if n := s.Stats(f).WeekDone; n != base+2 {
+		t.Errorf("置き直して2回目の済んだ: %d（前 %d）", n, base)
+	}
 	now = time.Date(2026, 12, 5, 9, 0, 0, 0, time.Local)
 	s.Opened()
 	f, _ = s.Load()
 	st = s.Stats(f)
 	if st.Days[len(st.Days)-1].PageOpens != 1 || st.Days[len(st.Days)-2].PageOpens != 3 {
 		t.Errorf("日が変われば別の行: %+v", st.Days)
+	}
+}
+
+func TestTrimLogKeepsRecentDays(t *testing.T) {
+	now := time.Date(2026, 12, 4, 10, 0, 0, 0, time.Local)
+	var log []Event
+	old := now.AddDate(0, 0, -20).UnixMilli()
+	for i := 0; i < 300; i++ {
+		log = append(log, Event{ID: "o", Mark: Done, At: old})
+	}
+	for i := 0; i < 400; i++ {
+		log = append(log, Event{ID: "n", Mark: Done, At: now.UnixMilli()})
+	}
+	got := trimLog(log, now.UnixMilli())
+	if len(got) != keepLog || got[len(got)-1].ID != "n" {
+		t.Errorf("古い行から切る: %d", len(got))
+	}
+	for i := 0; i < 200; i++ {
+		log = append(log, Event{ID: "n", Mark: Done, At: now.UnixMilli()})
+	}
+	got = trimLog(log, now.UnixMilli())
+	if len(got) != 600 || got[0].ID != "n" {
+		t.Errorf("直近8日の行は切らない: %d %s", len(got), got[0].ID)
 	}
 }

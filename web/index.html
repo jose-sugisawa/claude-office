@@ -1946,7 +1946,7 @@ function drawBallPage(now) {
   if (sig === pageSig) return;
   // 「詰まった」のひとことを打っているあいだは作り直さない（変換中の文字やカーソルが消えないように）。欄を離れたら描き直す
   const typing = pageEl.querySelector('.stuckin input');
-  if (typing && typing === document.activeElement) {
+  if (typing && typing === document.activeElement && !typing.dataset.sent) {
     // 欄を離れたら描き直す。同じ行の［入れる］［やめる］へ移るときは、そのボタンが描き直すので待つ（押しているあいだに作り直さない）
     if (!typing.dataset.wait) {
       typing.dataset.wait = '1';
@@ -1957,6 +1957,9 @@ function drawBallPage(now) {
   pageSig = sig;
   const act = pageEl.contains(document.activeElement) ? document.activeElement : null;
   const focused = act ? act.dataset.k || '' : '', focusedId = act ? act.closest('.bc')?.dataset.id || '' : '';
+  // 札が消えたとき（済んだの取り消し期限が過ぎたなど）は、同じ列の同じ位置の札へ
+  const colOf = act ? [...pageEl.querySelectorAll('.bp-cols .col')].indexOf(act.closest('.col')) : -1;
+  const posOf = colOf >= 0 ? [...act.closest('.col').querySelectorAll('.bc')].indexOf(act.closest('.bc')) : -1;
 
   pageEl.querySelector('#bp-h').textContent = 'ボール ' + live.length;
   const sum = pageEl.querySelector('.sum');
@@ -2006,7 +2009,9 @@ function drawBallPage(now) {
   if (focused || focusedId) {
     const id = focused.slice(2), other = focused.startsWith('b:') ? 'u:' + id : focused.startsWith('u:') ? 'b:' + id : '';
     const q = k => k && pageEl.querySelector(`[data-k="${CSS.escape(k)}"]`);
-    (q(focused) || q(other) || q(focusedId && 'b:' + focusedId) || q(focusedId && 'u:' + focusedId))?.focus();
+    const col = colOf >= 0 ? pageEl.querySelectorAll('.bp-cols .col')[colOf] : null;
+    const near = () => { const ts = col ? [...col.querySelectorAll('.bc .t, .bc .undo')] : []; return ts[posOf] || ts[ts.length - 1]; };
+    (q(focused) || q(other) || q(focusedId && 'b:' + focusedId) || q(focusedId && 'u:' + focusedId) || near() || pageEl.querySelector('.back'))?.focus();
   }
 }
 function pageCard(col, { b, k, idle, done }) {
@@ -2063,10 +2068,12 @@ function pageCard(col, { b, k, idle, done }) {
     const inp = el('input', '', row); inp.type = 'text'; inp.maxLength = 200; inp.placeholder = 'ひとこと（空でも入ります）'; inp.setAttribute('aria-label', '詰まった理由');
     inp.value = pageDraft;
     inp.addEventListener('input', () => { pageDraft = inp.value; });
-    const send = () => { pageStuck = ''; pageDraft = ''; markBall(b.id, 'stuck', inp.value, 'page'); };
+    // 送ったら欄を閉じてタスク名へ戻す（欄が残って Enter でもう一度送られないように）
+    const send = () => { if (inp.dataset.sent) return; inp.dataset.sent = '1'; pageStuck = ''; pageDraft = ''; markBall(b.id, 'stuck', inp.value, 'page'); };
     const acts = el('div', 'acts', row);
-    btn(acts, 'p', '入れる', send);
-    btn(acts, '', 'やめる', () => { pageStuck = ''; pageSig = ''; drawBallPage(Date.now()); });
+    // Safari・Firefox は押したボタンにフォーカスを移さないので、押す前に欄の blur で作り直されないよう mousedown を止める
+    [btn(acts, 'p', '入れる', send), btn(acts, '', 'やめる', () => { inp.dataset.sent = '1'; pageStuck = ''; pageSig = ''; drawBallPage(Date.now()); })]
+      .forEach(x => x.addEventListener('mousedown', e => e.preventDefault()));
     inp.addEventListener('keydown', e => {
       if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); send(); }
       if (e.key === 'Escape') { e.stopPropagation(); pageStuck = ''; pageSig = ''; drawBallPage(Date.now()); pageEl.querySelector(`[data-k="${CSS.escape('b:' + b.id)}"]`)?.focus(); }
