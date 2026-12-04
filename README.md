@@ -93,6 +93,7 @@ claude -n blog@draft
 - The part before `@` is the island name, the part after is the role name. Joining with `-`, as in `app-review`, also seats it at that island. Case-insensitive.
 - Forgot to name it? Type `/rename app@review` in that session and it moves to the island. You can also drag the character onto an island: the screen shows the `/rename` command to copy (with the role name filled in), and tells you once it has moved. Dropping it on "＋ 島を作る" creates a new island first.
 - Names that match no island sit at "その他" (Other).
+- When you run sessions in [Warp](https://www.warp.dev/), **sessions in the same tab (split panes) sit at the same island**. If their names match islands you created, the whole tab sits at the island most of them match; otherwise each tab gets its own island (named after the tab's custom title, or else the most common island name, in the tab's color). A tab with no named session stays in "その他". Sessions seated by their Warp tab can't be dragged (move the pane to another tab instead). The office only reads the tab list Warp keeps on disk, using the OS's `sqlite3` command; without Warp or `sqlite3`, or on Windows, islands come from names only.
 - A session named `boss` (anything may follow `@`, as in `boss@patrol`) stands at the boss desk instead of an island. See "Boss" below. `boss` cannot be used as an island name (an existing `boss` island is ignored).
 - Spaces, `!`, `*`, `#` and the like in names mean something else to the shell. `-` `_` `@` `.` and Japanese are fine.
 
@@ -159,6 +160,7 @@ internal/
   atomicfile/        writes files so an interrupted write never leaves a broken one
   session/           reads running sessions and the last reply from ~/.claude
   island/            reads, checks, and writes islands.json
+  warp/              reads which Warp tab each session is in (via sqlite3)
   boss/              recognizes the boss by name and reads instructions it sent
   decision/          reads, checks, and writes the decision box (decisions.json)
   ball/              reads, checks, and writes balls (balls.json), and counts them
