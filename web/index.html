@@ -806,8 +806,9 @@ function warpSeats(members) {
   const seats = new Map(), auto = new Map();
   locked.clear();
   for (const ms of tabs.values()) {
-    const n = new Map();
-    for (const m of ms) { const i = islandOf(m.name); if (i.id !== OTHER.id && i !== BOSS) n.set(i, (n.get(i) || 0) + 1); }
+    // 島を決める数は、名前を付けた人だけで数える（フォルダ名などの自動の名前に引っぱられないように）。付けた人がいなければ全員で
+    const n = new Map(), voters = ms.some(m => m.named) ? ms.filter(m => m.named) : ms;
+    for (const m of voters) { const i = islandOf(m.name); if (i.id !== OTHER.id && i !== BOSS) n.set(i, (n.get(i) || 0) + 1); }
     let isl = null;
     for (const [i, c] of n) if (!isl || c > n.get(isl) || (c === n.get(isl) && ISLANDS.indexOf(i) < ISLANDS.indexOf(isl))) isl = i;
     if (!isl) {
@@ -1474,6 +1475,7 @@ function render(members, now) {
   lastMembers = members;
   const seats = warpSeats(members);
   const list = members.map(m => {
+    if (pending.has(m.key) && now > pending.get(m.key).until) pending.delete(m.key); // 移り待ちの期限切れを先に（席が1回だけ揺れないように）
     const seat = seats.get(m.key), pd = pending.get(m.key);
     if (seat && pd && pd.island === seat.id) { pending.delete(m.key); moved(m, seat); }
     else if (seat && pd && locked.has(m.key)) { pending.delete(m.key); if (mv && mv.key === m.key) closeMove(); } // タブで島が決まり、移せなくなった
@@ -3038,7 +3040,7 @@ window.addEventListener('pointermove', e => {
     if (Math.hypot(e.clientX - press0.x, e.clientY - press0.y) < 6) return; // 少し動いただけなら、押した（カードを開く）とみなす
     // Warp のタブで座っている人は、タブを移さないと島が変わらないので、つかめない
     if (lastList.find(x => x.key === press0.m.key)?.warpLock) { press0 = null; noClick = true; warpNote(); return; } // 離したときの click でカードが開かないように（pointerup で戻す）
-    drag = { ...press0, hit: null, from: islandOf(press0.m.name).id };
+    drag = { ...press0, hit: null, from: (lastList.find(x => x.key === press0.m.key)?.island || islandOf(press0.m.name)).id }; // 今座っている島（Warp のタブで座っていればその島）
     drag.btn.classList.add('lifted');
     if (drag.from !== BOSS.id) room.classList.add('dragging');
     ghost.querySelector('.fig').innerHTML = drag.btn.innerHTML;
@@ -3067,6 +3069,8 @@ window.addEventListener('pointerup', () => {
   else if (hit && hit.boss) openMove(m.key, BOSS);
   else if (hit) openMove(m.key, hit.isl);
 });
+// つかめなかったあと、ブラウザの外で離して pointerup が来なくても、次に押したときにクリックを捨てる印を戻す
+window.addEventListener('pointerdown', () => { noClick = false; }, true);
 window.addEventListener('pointercancel', () => { press0 = null; noClick = false; if (drag) cancelDrag(); });
 window.addEventListener('click', e => { if (noClick) { e.stopPropagation(); e.preventDefault(); } }, true);
 function cancelDrag() {
@@ -3095,7 +3099,7 @@ function openMove(key, isl) {
   clearTimeout(moveTimer);
   mv = { key, head: isl.prefixes[0] || isl.id, copied: false, boss: isl === BOSS };
   pending.set(key, { island: isl.id, until: Date.now() + PENDING_MS });
-  const from = islandOf(m.name);
+  const from = m.island || islandOf(m.name);
   moveEl.querySelector('.from').replaceChildren('セッション ' + m.name + '（いまは「' + from.label + '」）→ ');
   const dot = el('b', '', moveEl.querySelector('.from')); dot.style.background = isl.color;
   moveEl.querySelector('.from').append(isl.label);
