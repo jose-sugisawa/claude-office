@@ -67,7 +67,7 @@ func fakeReader(t *testing.T) (*Reader, *int, *int, string) {
 		t.Fatal(err)
 	}
 	envCalls, queries := 0, 0
-	r := &Reader{uuids: map[int]string{}, now: time.Now}
+	r := &Reader{uuids: map[int]string{}, now: time.Now, sync: true}
 	r.dbs = func() []string { return []string{db} }
 	r.envOf = func(pids []int) map[int]string {
 		envCalls++
@@ -259,4 +259,29 @@ insert into terminal_panes (id, uuid) values (11, x'` + u1 + `'), (12, x'` + u2 
 			t.Errorf("focus %+v", row)
 		}
 	}
+}
+
+// 裏の読み直しが止まっても、Lookup はすぐ返り、読めたら次の Lookup で使う
+func TestLookupDoesNotBlock(t *testing.T) {
+	r, _, _, _ := fakeReader(t)
+	r.sync = false
+	release := make(chan struct{})
+	good := r.query
+	r.query = func(path string) ([]paneRow, error) { <-release; return good(path) }
+	begin := time.Now()
+	if got := r.Lookup([]int{1}); got != nil {
+		t.Errorf("first lookup %v, want nil while reading", got)
+	}
+	if d := time.Since(begin); d > 2*time.Second {
+		t.Fatalf("Lookup blocked %v", d)
+	}
+	close(release)
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if got := r.Lookup([]int{1}); got[1].Tab != "" {
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Fatal("the result never arrived")
 }

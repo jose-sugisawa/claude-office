@@ -722,6 +722,9 @@ function warpSeats(members) {
         for (const m of named) { const h = headOf(m.name), k = h.toLowerCase(); cnt.set(k, (cnt.get(k) || 0) + 1); if (!shown.has(k) || h < shown.get(k)) shown.set(k, h); }
         label = shown.get([...cnt.keys()].sort((a, b) => cnt.get(b) - cnt.get(a) || (a < b ? -1 : a > b ? 1 : 0))[0]);
       }
+      // 作った島と同じ名前（看板の名前か呼び名）なら、その島に座る（同じ名前の看板が2つ並ばないように）
+      const same = ISLANDS.find(i => i.id !== OTHER.id && (i.label.toLowerCase() === label.toLowerCase() || i.prefixes.includes(label.toLowerCase())));
+      if (same) { for (const m of ms) seats.set(m.key, same); continue; }
       isl = warpIsland(label, ms.find(m => m.warp.color)?.warp.color, ms[0].warp.tab); // 同じ名前のタブが2つあっても、タブごとに別の島
       auto.set(isl.id, isl);
     }
@@ -1370,7 +1373,7 @@ function render(members, now) {
   lastMembers = members;
   const seats = warpSeats(members);
   const list = members.map(m => {
-    if (seats.has(m.key)) { if (pending.has(m.key)) { pending.delete(m.key); moved(m, seats.get(m.key)); } return { ...m, island: seats.get(m.key), pending: false, warpSeat: true }; }
+    if (seats.has(m.key)) { const pd = pending.get(m.key); if (pd) { pending.delete(m.key); if (pd.island === seats.get(m.key).id) moved(m, seats.get(m.key)); } return { ...m, island: seats.get(m.key), pending: false, warpSeat: true }; }
     let island = islandOf(m.name), pend = false;
     const p = pending.get(m.key);
     if (p && island.id === p.island) { pending.delete(m.key); moved(m, island); }
@@ -2702,7 +2705,7 @@ window.addEventListener('pointerup', () => {
   else if (hit && hit.boss) openMove(m.key, BOSS);
   else if (hit) openMove(m.key, hit.isl);
 });
-window.addEventListener('pointercancel', () => { press0 = null; if (drag) cancelDrag(); });
+window.addEventListener('pointercancel', () => { press0 = null; noClick = false; if (drag) cancelDrag(); });
 window.addEventListener('click', e => { if (noClick) { e.stopPropagation(); e.preventDefault(); } }, true);
 function cancelDrag() {
   ghost.classList.remove('on');

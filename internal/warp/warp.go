@@ -40,9 +40,15 @@ type Reader struct {
 	envOf func(pids []int) map[int]string      // プロセス → WARP_TERMINAL_SESSION_UUID（Warp の外なら ""）
 	query func(path string) ([]paneRow, error) // warp.sqlite のペインの一覧
 
-	now func() time.Time
+	now  func() time.Time
+	sync bool // テスト用：裏で読まず、その場で読む
 
-	mu    sync.Mutex
+	// pub は画面に返す結果。読み直しは裏で1つずつ（Warp のファイルや ps が待たせても、画面の読み込みは止めない）
+	pub  sync.Mutex
+	last map[int]Pane
+	busy bool
+
+	mu    sync.Mutex // 読み直しの中身（uuids・dbc・panes）
 	uuids map[int]string
 	dbc   map[string]*dbCache // warp.sqlite のパス → 読み取り結果
 	panes map[string]Pane     // uuid（小文字の16進）→ タブ（全部のファイルをまとめたもの）
@@ -57,11 +63,52 @@ func New(home string) *Reader {
 
 var uuidRe = regexp.MustCompile(`^[0-9a-f]{32}$`)
 
+// waitFor は、裏の読み直しを待つ長さ。これより長くかかれば前の結果を返し、読めたら次の読み込みで使う。
+// （macOS がほかのアプリのデータへのアクセスを聞いているあいだ、ファイルの読み取りが止まることがあるため）
+const waitFor = 300 * time.Millisecond
+
 // Lookup は、Warp の中で動いているプロセスのタブを返す。分からないプロセスは入れない。
 func (r *Reader) Lookup(pids []int) map[int]Pane {
 	if r == nil || len(pids) == 0 {
 		return nil
 	}
+	if r.sync {
+		return r.lookup(pids)
+	}
+	r.pub.Lock()
+	start := !r.busy
+	r.busy = true
+	r.pub.Unlock()
+	if start {
+		done := make(chan struct{})
+		go func() {
+			res := r.lookup(pids)
+			r.pub.Lock()
+			r.last, r.busy = res, false
+			r.pub.Unlock()
+			close(done)
+		}()
+		select {
+		case <-done:
+		case <-time.After(waitFor):
+		}
+	}
+	r.pub.Lock()
+	defer r.pub.Unlock()
+	var out map[int]Pane
+	for _, p := range pids {
+		if pn, ok := r.last[p]; ok {
+			if out == nil {
+				out = map[int]Pane{}
+			}
+			out[p] = pn
+		}
+	}
+	return out
+}
+
+// lookup は、その場で ps と warp.sqlite を読んで引く。
+func (r *Reader) lookup(pids []int) map[int]Pane {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
