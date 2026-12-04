@@ -1946,7 +1946,14 @@ function drawBallPage(now) {
   if (sig === pageSig) return;
   // 「詰まった」のひとことを打っているあいだは作り直さない（変換中の文字やカーソルが消えないように）。欄を離れたら描き直す
   const typing = pageEl.querySelector('.stuckin input');
-  if (typing && typing === document.activeElement) { typing.addEventListener('blur', () => { pageSig = ''; setTimeout(() => drawBallPage(Date.now()), 0); }, { once: true }); return; }
+  if (typing && typing === document.activeElement) {
+    // 欄を離れたら描き直す。同じ行の［入れる］［やめる］へ移るときは、そのボタンが描き直すので待つ（押しているあいだに作り直さない）
+    if (!typing.dataset.wait) {
+      typing.dataset.wait = '1';
+      typing.addEventListener('blur', e => { if (!typing.closest('.stuckin').contains(e.relatedTarget)) { pageSig = ''; drawBallPage(Date.now()); } }, { once: true });
+    }
+    return;
+  }
   pageSig = sig;
   const act = pageEl.contains(document.activeElement) ? document.activeElement : null;
   const focused = act ? act.dataset.k || '' : '', focusedId = act ? act.closest('.bc')?.dataset.id || '' : '';

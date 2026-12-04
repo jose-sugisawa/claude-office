@@ -311,6 +311,21 @@ func TestOpenedAndWeekDone(t *testing.T) {
 	if n := s.Stats(f).WeekDone; n != 1 {
 		t.Errorf("置き直したあとの今週済んだ: %d", n)
 	}
+	// 画面とチャットで同じ済んだを重ねても1件。取り消したら0件
+	s.Put([]Ball{{ID: "a", Title: "来週の分", Holder: You}, {ID: "d", Title: "w", Holder: You}})
+	f, _ = s.Load()
+	base := s.Stats(f).WeekDone
+	s.SetMark("d", Done, "", ByOffice)
+	s.SetMark("d", Done, "", ByChat)
+	f, _ = s.Load()
+	if n := s.Stats(f).WeekDone; n != base+1 {
+		t.Errorf("重ねた済んだ: %d（前 %d）", n, base)
+	}
+	s.SetMark("d", "", "", ByOffice)
+	f, _ = s.Load()
+	if n := s.Stats(f).WeekDone; n != base {
+		t.Errorf("取り消したあと: %d（前 %d）", n, base)
+	}
 	now = time.Date(2026, 12, 5, 9, 0, 0, 0, time.Local)
 	s.Opened()
 	f, _ = s.Load()

@@ -333,22 +333,29 @@ func (s *Store) Stats(f File) Stats {
 		last[e.ID] = e
 	}
 	var waits []int64
-	// 今週済んだ：今週の「済んだ」のうち、すぐあとに取り消されていないものを全部数える
-	// （同じ id をボスが置き直して別の印を付けても、前に済んだ分は減らさない）
+	// 今週済んだ：log を順に追って、済んだになった回数を数える。済んだのまま重ねた印（画面とチャットの両方など）は1回、
+	// 取り消したら引く。同じ id をボスが置き直して別の印を付けても、前に済んだ分は減らさない
 	weekDone := 0
-	for i, e := range f.Log {
-		if e.ID == "" || e.Mark != Done || e.At < week {
+	doneNow := map[string]bool{} // id → 最後の印が済んだで、それを今週に数えたか
+	for _, e := range f.Log {
+		if e.ID == "" {
 			continue
 		}
-		undone := false
-		for _, n := range f.Log[i+1:] {
-			if n.ID == e.ID {
-				undone = n.Mark == ""
-				break
+		counted, wasDone := doneNow[e.ID]
+		switch {
+		case e.Mark == Done && wasDone:
+		case e.Mark == Done:
+			doneNow[e.ID] = e.At >= week
+			if e.At >= week {
+				weekDone++
 			}
-		}
-		if !undone {
-			weekDone++
+		case e.Mark == "" && wasDone:
+			if counted {
+				weekDone--
+			}
+			delete(doneNow, e.ID)
+		default:
+			delete(doneNow, e.ID)
 		}
 	}
 	for _, id := range order {

@@ -93,7 +93,7 @@ func handleBalls(mux *http.ServeMux, cfg Config) {
 	})
 }
 
-// demoBalls は -demo で見せるボール。あなた5つ（手作業2つ・段なし1つ・済んだ1つ）・係2つ・外1つ。
+// demoBalls は -demo で見せるボール。あなた5つ（手作業3つ・段なし1つ・済んだ1つ）・係2つ・外1つ。
 func demoBalls() []ball.Ball {
 	day := func(n int) string { return time.Now().AddDate(0, 0, -n).Format("2006-01-02") }
 	return []ball.Ball{
