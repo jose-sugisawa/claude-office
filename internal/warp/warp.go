@@ -362,13 +362,20 @@ func parseEnv(out []byte) map[int]string {
 		if _, err := fmt.Sscanf(f[0], "%d", &pid); err != nil || pid <= 0 {
 			continue
 		}
-		u := ""
+		u, mux := "", false
 		for _, w := range f[1:] {
 			if v, ok := strings.CutPrefix(w, "WARP_TERMINAL_SESSION_UUID="); ok {
 				if v = strings.ToLower(v); uuidRe.MatchString(v) {
 					u = v
 				}
 			}
+			// tmux・screen・zellij の中は、始めたペインの値を引き継いだまま別のタブや端末から開き直せるので、Warp のタブを当てにしない
+			if strings.HasPrefix(w, "TMUX=") || strings.HasPrefix(w, "STY=") || strings.HasPrefix(w, "ZELLIJ=") {
+				mux = true
+			}
+		}
+		if mux {
+			u = ""
 		}
 		res[pid] = u
 	}

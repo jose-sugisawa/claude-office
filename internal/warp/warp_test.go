@@ -19,9 +19,10 @@ func TestParseEnv(t *testing.T) {
 	out := "  101 claude -n app@review TERM=xterm WARP_TERMINAL_SESSION_UUID=" + strings.ToUpper(u1) + " HOME=/h\n" +
 		"  102 claude --resume x TERM_PROGRAM=iTerm.app\n" +
 		"  103 claude WARP_TERMINAL_SESSION_UUID=not-a-uuid\n" +
+		"  104 claude WARP_TERMINAL_SESSION_UUID=" + u2 + " TMUX=/tmp/tmux-1/default,1,0\n" +
 		"junk\n"
 	got := parseEnv([]byte(out))
-	want := map[int]string{101: u1, 102: "", 103: ""}
+	want := map[int]string{101: u1, 102: "", 103: "", 104: ""}
 	if len(got) != len(want) {
 		t.Fatalf("got %v", got)
 	}
