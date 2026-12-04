@@ -243,6 +243,7 @@ code b.r,.onb b.r{color:#FFD27A}
 .cell.pending .crew{opacity:.6;outline:3px dashed #FFD27A;outline-offset:6px;border-radius:6px}
 .cell.pending .tag{border:2px dashed #C9962E;background:#FFF6E2}
 .draghint{color:#6B5442;font-size:13px;font-weight:700}
+.draghint.warphint{color:var(--ink)} /* 床の上でも読めるように、看板の島名と同じ濃さ */
 #move{position:fixed;inset:0;z-index:45;background:rgba(12,14,32,.55);display:flex;align-items:center;justify-content:center;padding:16px}
 #move[hidden]{display:none}
 #move .box{width:min(580px,100%);box-sizing:border-box;background:var(--night);color:#F4F1E8;border:3px solid var(--night2);border-radius:18px;box-shadow:0 10px 0 rgba(0,0,0,.35);padding:20px 22px 22px;display:flex;flex-direction:column;gap:12px}
@@ -781,6 +782,58 @@ const BOSS = { id: '__boss', name: 'ボス', label: 'ボス', color: '#6E7FC0', 
 const BOSS_W = 190, BOSS_H = 214;
 function isBoss(name) { const n = name.trim().toLowerCase(); return n.startsWith('boss') && !/^[a-z0-9]/.test(n.slice(4)); }
 let ISLANDS = [OTHER], islandsSig = '', rawIslands = [];
+// Warp の同じタブにいるセッションは同じ島に座る（サーバーが m.warp にタブを入れる）。
+// タブの人の名前が作った島に当てはまれば、いちばん多く当てはまる島へ全員を。当てはまらなければ、タブごとに島を作る（AUTO）
+let AUTO = [];
+const locked = new Set(); // Warp の同じタブにほかの人もいて、ドラッグで移せない人
+const WARP_SEAT_NOTE = 'この人の島は Warp のタブで決まります。動かすには、Warp でペインを別のタブへ移してください。';
+const WARP_HEX = { red: '#D9534F', green: '#3FB36B', yellow: '#E3B341', blue: '#4C7FD6', magenta: '#9B6FC2', cyan: '#3FA7A2' };
+function headOf(name) { const at = name.indexOf('@'); return (at > 0 ? name.slice(0, at) : name).trim(); }
+function warpNote() {
+  const t = document.getElementById('toast');
+  t.textContent = WARP_SEAT_NOTE;
+  t.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove('show'), 3500);
+}
+function warpIsland(label, color, tab) {
+  const c = WARP_HEX[color] || Object.values(WARP_HEX)[hash(label.toLowerCase()) % 6];
+  return { id: 'warp:' + tab, name: label, label, color: c, prefixes: [], warp: true, rug: mix(c, '#F6F0E2', 0.6), edge: mix(c, '#7A6A55', 0.35) };
+}
+function warpSeats(members) {
+  const tabs = new Map();
+  for (const m of members) if (m.warp && !isBoss(m.name)) (tabs.get(m.warp.tab) || tabs.set(m.warp.tab, []).get(m.warp.tab)).push(m);
+  const seats = new Map(), auto = new Map();
+  locked.clear();
+  for (const ms of tabs.values()) {
+    const n = new Map();
+    for (const m of ms) { const i = islandOf(m.name); if (i.id !== OTHER.id && i !== BOSS) n.set(i, (n.get(i) || 0) + 1); }
+    let isl = null;
+    for (const [i, c] of n) if (!isl || c > n.get(isl) || (c === n.get(isl) && ISLANDS.indexOf(i) < ISLANDS.indexOf(isl))) isl = i;
+    if (!isl) {
+      // 名前を付けた人がいないタブは今までどおり「その他」。島の名前はタブに付けた名前 → いちばん多い島の呼び名（大文字小文字はまとめる。同じ数なら名前の順。ペインを選び直しても変わらないように）
+      const named = ms.filter(m => m.named);
+      if (!named.length) continue;
+      let label = ms.find(m => m.warp.title)?.warp.title || '';
+      if (!label) {
+        const cnt = new Map();
+        const shown = new Map();
+        for (const m of named) { const h = headOf(m.name), k = h.toLowerCase(); cnt.set(k, (cnt.get(k) || 0) + 1); if (!shown.has(k) || h < shown.get(k)) shown.set(k, h); }
+        label = shown.get([...cnt.keys()].sort((a, b) => cnt.get(b) - cnt.get(a) || (a < b ? -1 : a > b ? 1 : 0))[0]);
+      }
+      // 作った島と同じ名前（看板の名前か呼び名）なら、その島に座る（同じ名前の看板が2つ並ばないように）
+      const same = ISLANDS.find(i => i.id !== OTHER.id && (i.label.toLowerCase() === label.toLowerCase() || i.prefixes.includes(label.toLowerCase())));
+      if (same) { for (const m of ms) seats.set(m.key, same); continue; }
+      isl = warpIsland(label, ms.find(m => m.warp.color)?.warp.color, ms[0].warp.tab); // 同じ名前のタブが2つあっても、タブごとに別の島
+      auto.set(isl.id, isl);
+    }
+    for (const m of ms) seats.set(m.key, isl);
+  }
+  // ひとりだけのタブの人は、今までどおりドラッグで移せる（/rename すればその島に座る）。2人以上のタブは島をタブで決めるので移せない
+  for (const ms of tabs.values()) if (ms.length > 1) for (const m of ms) if (seats.has(m.key)) locked.add(m.key);
+  AUTO = [...auto.values()].sort((a, b) => a.label.localeCompare(b.label));
+  return seats;
+}
 function mix(hex, to, t) {
   const a = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)), b = [1, 3, 5].map(i => parseInt(to.slice(i, i + 2), 16));
   return '#' + a.map((v, i) => Math.round(v + (b[i] - v) * t).toString(16).padStart(2, '0')).join('');
@@ -951,8 +1004,9 @@ function dayStats() {
   for (const s of today.sessions || []) {
     const now = names.get(s.key) || s.spans[s.spans.length - 1]?.name || '';
     const x = { key: s.key, name: now || s.key.slice(0, 8), ms: 0, prompts: 0, spans: s.spans };
+    const live = lastList.find(m => m.key === s.key), seat = live && live.warpSeat ? live.island : null; // Warp のタブで座っていれば、今の島に数える
     for (const sp of s.spans) {
-      const ms = Math.max(0, sp.end - sp.start), i = islandOf(sp.name || now);
+      const ms = Math.max(0, sp.end - sp.start), i = seat || islandOf(sp.name || now);
       const a = isl.get(i.id) || { isl: i, ms: 0, spans: [] };
       a.ms += ms; a.spans.push(sp); isl.set(i.id, a);
       x.ms += ms; x.prompts += sp.prompts;
@@ -1233,7 +1287,7 @@ function plan(list, roomW) {
   const boss = list.find(m => m.island === BOSS) || null;
   const wall = wallPlan(roomW, !!boss);
   // 壁に入らないほど狭いときは、ボスは島の並びの先頭（床の上）に立つ
-  const slots = [...(boss && !wall ? [{ boss: true }] : []), ...ISLANDS, { add: true }];
+  const slots = [...(boss && !wall ? [{ boss: true }] : []), ...ISLANDS.slice(0, -1), ...AUTO, ISLANDS[ISLANDS.length - 1], { add: true }];
   const out = slots.map(isl => {
     const members = isl.add || isl.boss ? [] : list.filter(m => m.island === isl).sort((a, b) => RANK[a.state] - RANK[b.state] || a.name.localeCompare(b.name));
     const h = isl.boss ? BOSS_H + 30 : islandHeight(members.length);
@@ -1354,10 +1408,12 @@ function build(list) {
       backgroundImage: `radial-gradient(${isl.edge}55 3px, transparent 3px)`, backgroundSize: '24px 24px',
       boxShadow: `inset 0 0 0 6px ${isl.rug}, inset 0 0 0 9px ${isl.edge}`
     });
-    if (isl.id !== OTHER.id) drops.push({ isl, el: rug });
+    const fixed = isl.id === OTHER.id || isl.warp; // Warp のタブで作った島は、画面から直したり移したりしない
+    if (!fixed) drops.push({ isl, el: rug });
     const box = el('div', 'abs', room, { left: x + 'px', top: y + 'px', width: ISLAND_W + 'px', height: h + 'px' });
-    const sign = el(isl.id === OTHER.id ? 'div' : 'button', 'abs sign' + (isl.id === OTHER.id ? '' : ' btn'), box, { left: '14px', top: '0' });
-    if (isl.id !== OTHER.id) {
+    const sign = el(fixed ? 'div' : 'button', 'abs sign' + (fixed ? '' : ' btn'), box, { left: '14px', top: '0' });
+    if (isl.warp) sign.title = 'Warp の同じタブにいるセッション';
+    if (!fixed) {
       sign.type = 'button';
       sign.title = '押すと名前と色を直せます';
       sign.addEventListener('click', () => openIsland(isl.id));
@@ -1367,6 +1423,7 @@ function build(list) {
     el('small', '', sign).textContent = members.length + '人';
     signDays.set(isl.id, el('span', 'day', sign));
     if (!members.length) { el('div', 'abs empty', box, { left: '24px', top: '58px' }).textContent = 'いまはだれもいません'; continue; }
+    if (isl.warp) { const h = el('div', 'abs draghint warphint', box, { right: '16px', top: '6px' }); h.textContent = 'Warp のタブで並ぶ'; h.title = WARP_SEAT_NOTE; }
     if (isl.id === OTHER.id && members.length) el('div', 'abs draghint', box, { right: '16px', top: '6px' }).textContent = rawIslands.length ? '島へドラッグで移せます' : '「＋ 島を作る」へドラッグで、島を作って移せます';
     members.forEach((m, i) => buildCell(box, m, 6 + (i % PER_ROW) * CELL_W, 50 + Math.floor(i / PER_ROW) * CELL_H));
   }
@@ -1415,7 +1472,12 @@ function update(list, now) {
 let lastMembers = [];
 function render(members, now) {
   lastMembers = members;
+  const seats = warpSeats(members);
   const list = members.map(m => {
+    const seat = seats.get(m.key), pd = pending.get(m.key);
+    if (seat && pd && pd.island === seat.id) { pending.delete(m.key); moved(m, seat); }
+    else if (seat && pd && locked.has(m.key)) { pending.delete(m.key); if (mv && mv.key === m.key) closeMove(); } // タブで島が決まり、移せなくなった
+    if (seat && !pending.has(m.key)) return { ...m, island: seat, pending: false, warpSeat: true, warpLock: locked.has(m.key) };
     let island = islandOf(m.name), pend = false;
     const p = pending.get(m.key);
     if (p && island.id === p.island) { pending.delete(m.key); moved(m, island); }
@@ -1428,8 +1490,9 @@ function render(members, now) {
   bosses.slice(1).forEach(m => { m.island = OTHER; });
   if (bosses[0]) bosses[0].boss = true;
   list.forEach(m => { m.state = stateOf(m, now); });
-  const sig = islandsSig + JSON.stringify(list.map(m => [m.key, m.name, m.state, m.pending, m.island.id, asking(m), plateKey(m.name)])) + todayAsks().length;
+  const sig = islandsSig + JSON.stringify(AUTO.map(i => [i.id, i.label, i.color])) + JSON.stringify(list.map(m => [m.key, m.name, m.state, m.pending, m.island.id, !!m.warpSeat, !!m.warpLock, asking(m), plateKey(m.name)])) + todayAsks().length;
   // ドラッグ中は部屋を作り直さない（つかんでいる人と島の場所が変わらないように）
+  lastList = list; // 日報（drawDaily）が今の席で数えるように、組み立てる前に入れる
   if (sig !== lastSig && !drag) { build(list); lastSig = sig; }
   update(list, now);
   lastList = list;
@@ -1611,6 +1674,8 @@ function ballDays(b) {
   return Math.max(0, Math.round((t - new Date(y, mo - 1, d)) / 864e5)) + 1 + '日目';
 }
 function ballIsland(b) {
+  const live = b.session && lastList.find(m => sameSession(b, m.name));
+  if (live && live.warpSeat) return live.island; // Warp のタブで座っていれば、その島
   if (b.session) return islandOf(b.session);
   if (b.island) return islandOf(b.island);
   return null;
@@ -2971,6 +3036,8 @@ window.addEventListener('pointermove', e => {
   if (!press0) return;
   if (!drag) {
     if (Math.hypot(e.clientX - press0.x, e.clientY - press0.y) < 6) return; // 少し動いただけなら、押した（カードを開く）とみなす
+    // Warp のタブで座っている人は、タブを移さないと島が変わらないので、つかめない
+    if (lastList.find(x => x.key === press0.m.key)?.warpLock) { press0 = null; noClick = true; warpNote(); return; } // 離したときの click でカードが開かないように（pointerup で戻す）
     drag = { ...press0, hit: null, from: islandOf(press0.m.name).id };
     drag.btn.classList.add('lifted');
     if (drag.from !== BOSS.id) room.classList.add('dragging');
@@ -2992,7 +3059,7 @@ window.addEventListener('pointermove', e => {
 });
 window.addEventListener('pointerup', () => {
   press0 = null;
-  if (!drag) return;
+  if (!drag) { if (noClick) setTimeout(() => { noClick = false; }, 0); return; } // Warp の席でつかめなかったときも、続く click を捨てる
   const { m, hit } = drag;
   noClick = true; setTimeout(() => { noClick = false; }, 0); // 離したときの click でカードが開かないように
   cancelDrag();
@@ -3000,7 +3067,7 @@ window.addEventListener('pointerup', () => {
   else if (hit && hit.boss) openMove(m.key, BOSS);
   else if (hit) openMove(m.key, hit.isl);
 });
-window.addEventListener('pointercancel', () => { press0 = null; if (drag) cancelDrag(); });
+window.addEventListener('pointercancel', () => { press0 = null; noClick = false; if (drag) cancelDrag(); });
 window.addEventListener('click', e => { if (noClick) { e.stopPropagation(); e.preventDefault(); } }, true);
 function cancelDrag() {
   ghost.classList.remove('on');

@@ -15,22 +15,24 @@ import (
 
 	"github.com/jose-sugisawa/claude-office/internal/boss"
 	"github.com/jose-sugisawa/claude-office/internal/claudehome"
+	"github.com/jose-sugisawa/claude-office/internal/warp"
 )
 
 // Member は画面に出す1人（1つの Claude セッション）。
 type Member struct {
-	Key     string          `json:"key"`     // sessionId
-	Name    string          `json:"name"`    // claude -n で付けた係名（なければ Claude Code が付けた名前）
-	Status  string          `json:"status"`  // busy / idle / waiting（許可などの確認待ち）は Claude Code が書いたまま
-	Since   int64           `json:"since"`   // 今の状態になった時刻（ミリ秒）
-	Line    string          `json:"line"`    // 最後の返事の1行目
-	Excerpt string          `json:"excerpt"` // 最後の返事の頭の数行（カードに出す）
-	Dir     string          `json:"dir"`     // 作業ディレクトリの名前
-	Cwd     string          `json:"cwd"`     // 作業ディレクトリ（ホームは ~）
-	Named   bool            `json:"named"`   // claude -n や /rename で名前を付けたか（false は自動の名前）
-	Waiting string          `json:"waiting"` // status が waiting のとき、何を待っているか（permission など）
-	Ctx     *claudehome.Ctx `json:"ctx"`     // コンテキストの使用率（ステータスラインが書いたもの。まだ無ければ null）
-	Asked   *boss.Ask       `json:"asked"`   // いちばん新しい指示がボスから届いたものなら、その指示（人が次に指示したら null）
+	Key     string          `json:"key"`            // sessionId
+	Name    string          `json:"name"`           // claude -n で付けた係名（なければ Claude Code が付けた名前）
+	Status  string          `json:"status"`         // busy / idle / waiting（許可などの確認待ち）は Claude Code が書いたまま
+	Since   int64           `json:"since"`          // 今の状態になった時刻（ミリ秒）
+	Line    string          `json:"line"`           // 最後の返事の1行目
+	Excerpt string          `json:"excerpt"`        // 最後の返事の頭の数行（カードに出す）
+	Dir     string          `json:"dir"`            // 作業ディレクトリの名前
+	Cwd     string          `json:"cwd"`            // 作業ディレクトリ（ホームは ~）
+	Named   bool            `json:"named"`          // claude -n や /rename で名前を付けたか（false は自動の名前）
+	Waiting string          `json:"waiting"`        // status が waiting のとき、何を待っているか（permission など）
+	Ctx     *claudehome.Ctx `json:"ctx"`            // コンテキストの使用率（ステータスラインが書いたもの。まだ無ければ null）
+	Asked   *boss.Ask       `json:"asked"`          // いちばん新しい指示がボスから届いたものなら、その指示（人が次に指示したら null）
+	Warp    *warp.Pane      `json:"warp,omitempty"` // Warp の中で動いていれば、いるタブ（同じタブの人を同じ島に座らせる）
 }
 
 func (w *Watcher) ctxOf(sessionID string) *claudehome.Ctx {
@@ -77,20 +79,51 @@ type Watcher struct {
 
 	mu   sync.Mutex
 	logs map[string]logCache // sessionId ごとの会話ログの読み取り結果
+	warp *warp.Reader        // nil なら Warp のタブを見ない
+}
+
+// userHome は Warp を探すホーム。CLAUDE_CONFIG_DIR で ~/.claude を動かしていても本当のホームを見る
+func userHome(root string) string {
+	if h, err := os.UserHomeDir(); err == nil {
+		return h
+	}
+	return filepath.Dir(root)
 }
 
 // NewWatcher は root（~/.claude）を読む Watcher を作る。
 func NewWatcher(root string) *Watcher {
-	return &Watcher{root: root, logs: map[string]logCache{}}
+	return &Watcher{root: root, logs: map[string]logCache{}, warp: warp.New(userHome(root))}
 }
 
 // Snapshot は、動いている人を名前の順に返す。
 func (w *Watcher) Snapshot() []Member {
+	out, pids := w.read()
+	// Warp のタブは ps と sqlite3 を待つことがあるので、ログの読み取りのロックの外で引く（Reader は自分でロックする）
+	if tabs := w.warp.Lookup(pids); len(tabs) > 0 {
+		for i := range out {
+			if p, ok := tabs[pids[i]]; ok {
+				out[i].Warp = &p
+			}
+		}
+	}
+
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Name != out[j].Name {
+			return out[i].Name < out[j].Name
+		}
+		return out[i].Key < out[j].Key
+	})
+	return out
+}
+
+// read は、動いている人と、それぞれのプロセスの番号を返す（並びは決めない）。
+func (w *Watcher) read() ([]Member, []int) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 
 	files, _ := filepath.Glob(filepath.Join(w.root, "sessions", "*.json"))
 	var out []Member
+	var pids []int
 	for _, f := range files {
 		b, err := os.ReadFile(f)
 		if err != nil {
@@ -119,15 +152,9 @@ func (w *Watcher) Snapshot() []Member {
 			m.Name = m.Dir
 		}
 		out = append(out, m)
+		pids = append(pids, s.PID)
 	}
-
-	sort.Slice(out, func(i, j int) bool {
-		if out[i].Name != out[j].Name {
-			return out[i].Name < out[j].Name
-		}
-		return out[i].Key < out[j].Key
-	})
-	return out
+	return out, pids
 }
 
 // lastReplyOf は会話ログの末尾から、最後の返事の1行目と頭の数行、いちばん新しい指示がボスからかを返す。

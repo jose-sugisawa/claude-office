@@ -1,0 +1,288 @@
+package warp
+
+import (
+	"encoding/hex"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+const (
+	u1 = "573de161821f4101a14bcc41d10857c1"
+	u2 = "be0dd13c927a475786da047933873414"
+)
+
+func TestParseEnv(t *testing.T) {
+	out := "  101 claude -n app@review TERM=xterm WARP_TERMINAL_SESSION_UUID=" + strings.ToUpper(u1) + " HOME=/h\n" +
+		"  102 claude --resume x TERM_PROGRAM=iTerm.app\n" +
+		"  103 claude WARP_TERMINAL_SESSION_UUID=not-a-uuid\n" +
+		"  104 claude WARP_TERMINAL_SESSION_UUID=" + u2 + " TMUX=/tmp/tmux-1/default,1,0\n" +
+		"junk\n"
+	got := parseEnv([]byte(out))
+	want := map[int]string{101: u1, 102: "", 103: "", 104: ""}
+	if len(got) != len(want) {
+		t.Fatalf("got %v", got)
+	}
+	for k, v := range want {
+		if got[k] != v {
+			t.Errorf("pid %d: got %q, want %q", k, got[k], v)
+		}
+	}
+}
+
+func TestColorName(t *testing.T) {
+	for in, want := range map[string]string{
+		"---\nColor: magenta\n": "magenta",
+		"---\nColor: Cyan\n":    "cyan",
+		"":                      "",
+		"---\nColor: pink\n":    "",
+	} {
+		if got := colorName(in); got != want {
+			t.Errorf("colorName(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestParseRows(t *testing.T) {
+	if rows, err := parseRows([]byte("\n")); err != nil || rows != nil {
+		t.Fatalf("empty: %v %v", rows, err)
+	}
+	color := hex.EncodeToString([]byte("---\nColor: yellow\n"))
+	title := hex.EncodeToString([]byte("a|b"))
+	rows, err := parseRows([]byte(u1 + "|1|3|" + title + "|" + color + "|1\n"))
+	if err != nil || len(rows) != 1 || rows[0].Tab != 3 || rows[0].Focused != 1 || rows[0].Title != "a|b" || colorName(rows[0].Color) != "yellow" {
+		t.Fatalf("rows %+v err %v", rows, err)
+	}
+	if _, err := parseRows([]byte("Error: no such table")); err == nil {
+		t.Fatal("want error for an unexpected line")
+	}
+}
+
+func fakeReader(t *testing.T) (*Reader, *int, *int, string) {
+	dir := t.TempDir()
+	db := filepath.Join(dir, "warp.sqlite")
+	if err := os.WriteFile(db, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	envCalls, queries := 0, 0
+	r := &Reader{uuids: map[int]string{}, now: time.Now, sync: true}
+	r.dbs = func() []string { return []string{db} }
+	r.envOf = func(pids []int) map[int]string {
+		envCalls++
+		m := map[int]string{}
+		for _, p := range pids {
+			switch p {
+			case 1:
+				m[p] = u1
+			case 2:
+				m[p] = u2
+			case 3:
+				m[p] = ""
+			}
+		}
+		return m
+	}
+	r.query = func(string) ([]paneRow, error) {
+		queries++
+		return []paneRow{
+			{UUID: u1, Window: 1, Tab: 6, Title: " press  team ", Color: "---\nColor: yellow\n", Focused: 1},
+			{UUID: strings.ToUpper(u2), Window: 1, Tab: 6},
+		}, nil
+	}
+	return r, &envCalls, &queries, db
+}
+
+func TestLookup(t *testing.T) {
+	r, envCalls, queries, db := fakeReader(t)
+	got := r.Lookup([]int{1, 2, 3})
+	if len(got) != 2 || got[1].Tab == "" || got[1].Tab != got[2].Tab {
+		t.Fatalf("got %v", got)
+	}
+	if got[1].Title != "press team" || got[1].Color != "yellow" || !got[1].Focused || got[2].Focused {
+		t.Errorf("pane 1 %+v, pane 2 %+v", got[1], got[2])
+	}
+	// 2回目は環境変数も sqlite も読み直さない
+	r.Lookup([]int{1, 2, 3})
+	if *envCalls != 1 || *queries != 1 {
+		t.Errorf("env %d query %d, want 1 1", *envCalls, *queries)
+	}
+	// ファイルが変われば sqlite だけ読み直す
+	later := time.Now().Add(time.Minute)
+	if err := os.Chtimes(db, later, later); err != nil {
+		t.Fatal(err)
+	}
+	r.Lookup([]int{1, 2, 3})
+	if *envCalls != 1 || *queries != 2 {
+		t.Errorf("after touch: env %d query %d, want 1 2", *envCalls, *queries)
+	}
+	// 閉じたプロセスは忘れる。新しいプロセスだけ読む
+	r.Lookup([]int{1, 4})
+	if _, ok := r.uuids[2]; ok {
+		t.Error("closed pid 2 is still cached")
+	}
+	if *envCalls != 2 {
+		t.Errorf("env calls %d, want 2", *envCalls)
+	}
+	// Warp の外だけなら sqlite を読まない
+	r2, _, q2, _ := fakeReader(t)
+	if got := r2.Lookup([]int{3}); got != nil || *q2 != 0 {
+		t.Errorf("outside warp: %v, queries %d", got, *q2)
+	}
+	var nilReader *Reader
+	if nilReader.Lookup([]int{1}) != nil {
+		t.Error("nil reader")
+	}
+}
+
+func TestLookupKeepsLastOnError(t *testing.T) {
+	r, _, _, db := fakeReader(t)
+	r.Lookup([]int{1})
+	fails := 0
+	r.query = func(string) ([]paneRow, error) { fails++; return nil, os.ErrPermission }
+	later := time.Now().Add(time.Minute)
+	if err := os.Chtimes(db, later, later); err != nil {
+		t.Fatal(err)
+	}
+	if got := r.Lookup([]int{1}); got[1].Tab == "" {
+		t.Errorf("want the last result while the file can't be read, got %v", got)
+	}
+	// ファイルが変わらなければ、しばらく sqlite3 を起動し直さない。時間がたてば読み直す
+	r.Lookup([]int{1})
+	if fails != 1 {
+		t.Errorf("queried %d times, want 1", fails)
+	}
+	r.now = func() time.Time { return time.Now().Add(retryAfter + time.Second) }
+	r.Lookup([]int{1})
+	if fails != 2 {
+		t.Errorf("queried %d times after the retry wait, want 2", fails)
+	}
+}
+
+// 片方の warp.sqlite が読めなくても、もう片方のタブは使う
+func TestLookupOneDatabaseFails(t *testing.T) {
+	r, _, _, db := fakeReader(t)
+	bad := db + "0"
+	if err := os.WriteFile(bad, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	r.dbs = func() []string { return []string{bad, db} }
+	good := r.query
+	r.query = func(path string) ([]paneRow, error) {
+		if path == bad {
+			return nil, os.ErrPermission
+		}
+		return good(path)
+	}
+	if got := r.Lookup([]int{1, 2}); len(got) != 2 {
+		t.Errorf("got %v", got)
+	}
+}
+
+func TestCandidates(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("XDG_STATE_HOME", "")
+	paths := []string{
+		filepath.Join(home, "Library", "Group Containers", "ABC.dev.warp", "Library", "Application Support", "dev.warp.Warp-Stable", "warp.sqlite"),
+		filepath.Join(home, ".local", "state", "warp-terminal", "warp.sqlite"),
+	}
+	for _, p := range paths {
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r := New(home)
+	if got := r.candidates(); len(got) != 2 {
+		t.Fatalf("candidates %v", got)
+	}
+	if got, _ := stamps(r.candidates()); len(got) != 2 {
+		t.Errorf("stamps %v", got)
+	}
+}
+
+// Stable と Preview を両方開いていれば、両方のタブを読む（タブの印は別になる）
+func TestLookupTwoDatabases(t *testing.T) {
+	r, _, _, db := fakeReader(t)
+	db2 := db + "2"
+	if err := os.WriteFile(db2, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	r.dbs = func() []string { return []string{db2, db} }
+	r.query = func(path string) ([]paneRow, error) {
+		if path == db {
+			return []paneRow{{UUID: u1, Window: 1, Tab: 6}}, nil
+		}
+		return []paneRow{{UUID: u2, Window: 1, Tab: 6}}, nil
+	}
+	got := r.Lookup([]int{1, 2})
+	if len(got) != 2 || got[1].Tab == got[2].Tab {
+		t.Fatalf("got %v", got)
+	}
+}
+
+// 本物の sqlite3 で、Warp と同じ形の表から読めるか（sqlite3 が無い OS では飛ばす）
+func TestQuerySqlite(t *testing.T) {
+	if _, err := exec.LookPath("sqlite3"); err != nil {
+		t.Skip("sqlite3 がない")
+	}
+	db := filepath.Join(t.TempDir(), "warp.sqlite")
+	schema := `
+create table tabs (id integer primary key, window_id integer not null, custom_title text, color text);
+create table pane_nodes (id integer primary key, tab_id integer not null, parent_pane_node_id integer, flex float, is_leaf boolean not null);
+create table pane_leaves (pane_node_id integer not null unique, kind text not null, is_focused boolean not null default false);
+create table terminal_panes (id integer primary key, kind text not null default 'terminal', uuid blob not null unique, cwd text);
+insert into tabs values (6, 1, null, '---
+Color: yellow
+');
+insert into pane_nodes values (10, 6, null, null, 0), (11, 6, 10, 0.5, 1), (12, 6, 10, 0.5, 1);
+insert into pane_leaves values (11, 'terminal', 0), (12, 'terminal', 1);
+insert into terminal_panes (id, uuid) values (11, x'` + u1 + `'), (12, x'` + u2 + `');`
+	if out, err := exec.Command("sqlite3", db, schema).CombinedOutput(); err != nil {
+		t.Fatalf("%v %s", err, out)
+	}
+	rows, err := query(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 2 {
+		t.Fatalf("rows %v", rows)
+	}
+	for _, row := range rows {
+		if row.Tab != 6 || row.Window != 1 || colorName(row.Color) != "yellow" {
+			t.Errorf("row %+v", row)
+		}
+		if (row.UUID == u2) != (row.Focused == 1) {
+			t.Errorf("focus %+v", row)
+		}
+	}
+}
+
+// 裏の読み直しが止まっても、Lookup はすぐ返り、読めたら次の Lookup で使う
+func TestLookupDoesNotBlock(t *testing.T) {
+	r, _, _, _ := fakeReader(t)
+	r.sync = false
+	release := make(chan struct{})
+	good := r.query
+	r.query = func(path string) ([]paneRow, error) { <-release; return good(path) }
+	begin := time.Now()
+	if got := r.Lookup([]int{1}); got != nil {
+		t.Errorf("first lookup %v, want nil while reading", got)
+	}
+	if d := time.Since(begin); d > 2*time.Second {
+		t.Fatalf("Lookup blocked %v", d)
+	}
+	close(release)
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if got := r.Lookup([]int{1}); got[1].Tab != "" {
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Fatal("the result never arrived")
+}
