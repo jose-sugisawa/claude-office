@@ -1,6 +1,7 @@
 package warp
 
 import (
+	"encoding/hex"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -48,12 +49,14 @@ func TestParseRows(t *testing.T) {
 	if rows, err := parseRows([]byte("\n")); err != nil || rows != nil {
 		t.Fatalf("empty: %v %v", rows, err)
 	}
-	rows, err := parseRows([]byte(`[{"uuid":"` + u1 + `","win":1,"tab":3,"title":"","color":"---\nColor: yellow\n","focused":1}]`))
-	if err != nil || len(rows) != 1 || rows[0].Tab != 3 || rows[0].Focused != 1 {
-		t.Fatalf("rows %v err %v", rows, err)
+	color := hex.EncodeToString([]byte("---\nColor: yellow\n"))
+	title := hex.EncodeToString([]byte("a|b"))
+	rows, err := parseRows([]byte(u1 + "|1|3|" + title + "|" + color + "|1\n"))
+	if err != nil || len(rows) != 1 || rows[0].Tab != 3 || rows[0].Focused != 1 || rows[0].Title != "a|b" || colorName(rows[0].Color) != "yellow" {
+		t.Fatalf("rows %+v err %v", rows, err)
 	}
 	if _, err := parseRows([]byte("Error: no such table")); err == nil {
-		t.Fatal("want error for non-JSON")
+		t.Fatal("want error for an unexpected line")
 	}
 }
 
@@ -94,7 +97,7 @@ func fakeReader(t *testing.T) (*Reader, *int, *int, string) {
 func TestLookup(t *testing.T) {
 	r, envCalls, queries, db := fakeReader(t)
 	got := r.Lookup([]int{1, 2, 3})
-	if len(got) != 2 || got[1].Tab != "1:6" || got[2].Tab != "1:6" {
+	if len(got) != 2 || got[1].Tab != "0:1:6" || got[2].Tab != "0:1:6" {
 		t.Fatalf("got %v", got)
 	}
 	if got[1].Title != "press team" || got[1].Color != "yellow" || !got[1].Focused || got[2].Focused {
@@ -141,7 +144,7 @@ func TestLookupKeepsLastOnError(t *testing.T) {
 	if err := os.Chtimes(db, later, later); err != nil {
 		t.Fatal(err)
 	}
-	if got := r.Lookup([]int{1}); got[1].Tab != "1:6" {
+	if got := r.Lookup([]int{1}); got[1].Tab != "0:1:6" {
 		t.Errorf("want the last result while the file can't be read, got %v", got)
 	}
 }
@@ -161,16 +164,32 @@ func TestCandidates(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	old := time.Now().Add(-time.Hour)
-	if err := os.Chtimes(paths[1], old, old); err != nil {
-		t.Fatal(err)
-	}
 	r := New(home)
 	if got := r.candidates(); len(got) != 2 {
 		t.Fatalf("candidates %v", got)
 	}
-	if p, _ := newest(r.candidates()); p != paths[0] {
-		t.Errorf("newest %s", p)
+	if got, _ := stamps(r.candidates()); len(got) != 2 {
+		t.Errorf("stamps %v", got)
+	}
+}
+
+// Stable と Preview を両方開いていれば、両方のタブを読む（タブの印は別になる）
+func TestLookupTwoDatabases(t *testing.T) {
+	r, _, _, db := fakeReader(t)
+	db2 := db + "2"
+	if err := os.WriteFile(db2, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	r.dbs = func() []string { return []string{db2, db} }
+	r.query = func(path string) ([]paneRow, error) {
+		if path == db {
+			return []paneRow{{UUID: u1, Window: 1, Tab: 6}}, nil
+		}
+		return []paneRow{{UUID: u2, Window: 1, Tab: 6}}, nil
+	}
+	got := r.Lookup([]int{1, 2})
+	if len(got) != 2 || got[1].Tab == got[2].Tab {
+		t.Fatalf("got %v", got)
 	}
 }
 

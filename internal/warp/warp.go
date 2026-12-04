@@ -7,14 +7,15 @@
 package warp
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
+	"encoding/hex"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -101,32 +102,34 @@ func (r *Reader) Lookup(pids []int) map[int]Pane {
 	return out
 }
 
-// reload は、いちばん新しい warp.sqlite が変わっていれば読み直す。
+// reload は、warp.sqlite（Stable と Preview の両方を開いていれば全部）が変わっていれば読み直す。
 func (r *Reader) reload() {
-	path, stamp := newest(r.dbs())
-	if path == "" {
+	paths, stamp := stamps(r.dbs())
+	if len(paths) == 0 {
 		r.panes, r.stamp = nil, ""
 		return
 	}
 	if stamp == r.stamp {
 		return
 	}
-	rows, err := r.query(path)
-	if err != nil {
-		// 書き込みの途中などで読めなかったときは、前の結果のまま次に読み直す
-		return
-	}
-	panes := make(map[string]Pane, len(rows))
-	for _, row := range rows {
-		u := strings.ToLower(row.UUID)
-		if !uuidRe.MatchString(u) {
-			continue
+	panes := map[string]Pane{}
+	for i, path := range paths {
+		rows, err := r.query(path)
+		if err != nil {
+			// 書き込みの途中などで読めなかったときは、前の結果のまま次に読み直す
+			return
 		}
-		panes[u] = Pane{
-			Tab:     fmt.Sprintf("%d:%d", row.Window, row.Tab),
-			Title:   oneLine(row.Title),
-			Color:   colorName(row.Color),
-			Focused: row.Focused != 0,
+		for _, row := range rows {
+			u := strings.ToLower(row.UUID)
+			if !uuidRe.MatchString(u) {
+				continue
+			}
+			panes[u] = Pane{
+				Tab:     fmt.Sprintf("%d:%d:%d", i, row.Window, row.Tab),
+				Title:   oneLine(row.Title),
+				Color:   colorName(row.Color),
+				Focused: row.Focused != 0,
+			}
 		}
 	}
 	r.panes, r.stamp = panes, stamp
@@ -153,40 +156,38 @@ func stateHome(home string) string {
 	return filepath.Join(home, ".local", "state")
 }
 
-// newest は、更新がいちばん新しいファイルと、その更新時刻・大きさ（-wal も含めた印）を返す。
-func newest(paths []string) (string, string) {
-	best, bestAt, stamp := "", time.Time{}, ""
+// stamps は、あるファイルを並びをそろえて返し、更新時刻と大きさ（-wal も含めた印）をまとめた印を付ける。
+func stamps(paths []string) ([]string, string) {
+	sort.Strings(paths)
+	var out []string
+	var b strings.Builder
 	for _, p := range paths {
 		fi, err := os.Stat(p)
 		if err != nil || !fi.Mode().IsRegular() {
 			continue
 		}
-		at, s := fi.ModTime(), fmt.Sprintf("%s|%d|%d", p, fi.ModTime().UnixNano(), fi.Size())
+		out = append(out, p)
+		fmt.Fprintf(&b, "%s|%d|%d;", p, fi.ModTime().UnixNano(), fi.Size())
 		if wi, err := os.Stat(p + "-wal"); err == nil {
-			if wi.ModTime().After(at) {
-				at = wi.ModTime()
-			}
-			s += fmt.Sprintf("|%d|%d", wi.ModTime().UnixNano(), wi.Size())
-		}
-		if best == "" || at.After(bestAt) {
-			best, bestAt, stamp = p, at, s
+			fmt.Fprintf(&b, "wal|%d|%d;", wi.ModTime().UnixNano(), wi.Size())
 		}
 	}
-	return best, stamp
+	return out, b.String()
 }
 
-// paneRow は sqlite3 -json の1行。
+// paneRow は warp.sqlite の1行。
 type paneRow struct {
-	UUID    string `json:"uuid"`
-	Window  int64  `json:"win"`
-	Tab     int64  `json:"tab"`
-	Title   string `json:"title"`
-	Color   string `json:"color"`
-	Focused int    `json:"focused"`
+	UUID    string
+	Window  int64
+	Tab     int64
+	Title   string
+	Color   string
+	Focused int
 }
 
-const paneSQL = `select lower(hex(t.uuid)) as uuid, b.window_id as win, n.tab_id as tab,
- ifnull(b.custom_title,'') as title, ifnull(b.color,'') as color, l.is_focused as focused
+// 文字は16進で出す（区切りや改行が入っていても行が崩れないように。-json は sqlite3 3.33 からなので使わない）
+const paneSQL = `select lower(hex(t.uuid)), b.window_id, n.tab_id,
+ hex(ifnull(b.custom_title,'')), hex(ifnull(b.color,'')), ifnull(l.is_focused,0)
  from terminal_panes t join pane_nodes n on n.id = t.id join tabs b on b.id = n.tab_id
  join pane_leaves l on l.pane_node_id = t.id;`
 
@@ -198,7 +199,7 @@ func query(path string) ([]paneRow, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	// 読むだけで開く。Warp が書いている途中なら少し待つ
-	out, err := exec.CommandContext(ctx, bin, "-readonly", "-json", "-cmd", ".timeout 500", path, paneSQL).Output()
+	out, err := exec.CommandContext(ctx, bin, "-readonly", "-batch", "-noheader", "-list", "-separator", "|", "-cmd", ".timeout 500", path, paneSQL).Output()
 	if err != nil {
 		return nil, err
 	}
@@ -206,13 +207,36 @@ func query(path string) ([]paneRow, error) {
 }
 
 func parseRows(b []byte) ([]paneRow, error) {
-	b = bytes.TrimSpace(b)
-	if len(b) == 0 {
-		return nil, nil // 行が無いと sqlite3 は何も出さない
-	}
 	var rows []paneRow
-	if err := json.Unmarshal(b, &rows); err != nil {
-		return nil, err
+	for _, line := range strings.Split(string(b), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		f := strings.Split(line, "|")
+		if len(f) != 6 {
+			return nil, fmt.Errorf("warp.sqlite: 思っていない行 %q", line)
+		}
+		var row paneRow
+		var err error
+		row.UUID = f[0]
+		if row.Window, err = strconv.ParseInt(f[1], 10, 64); err != nil {
+			return nil, err
+		}
+		if row.Tab, err = strconv.ParseInt(f[2], 10, 64); err != nil {
+			return nil, err
+		}
+		for i, dst := range []*string{&row.Title, &row.Color} {
+			t, err := hex.DecodeString(f[3+i])
+			if err != nil {
+				return nil, err
+			}
+			*dst = string(t)
+		}
+		if row.Focused, err = strconv.Atoi(f[5]); err != nil {
+			return nil, err
+		}
+		rows = append(rows, row)
 	}
 	return rows, nil
 }

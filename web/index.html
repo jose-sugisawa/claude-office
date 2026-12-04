@@ -689,9 +689,9 @@ let ISLANDS = [OTHER], islandsSig = '', rawIslands = [];
 let AUTO = [];
 const WARP_HEX = { red: '#D9534F', green: '#3FB36B', yellow: '#E3B341', blue: '#4C7FD6', magenta: '#9B6FC2', cyan: '#3FA7A2' };
 function headOf(name) { const at = name.indexOf('@'); return (at > 0 ? name.slice(0, at) : name).trim(); }
-function warpIsland(label, color) {
+function warpIsland(label, color, tab) {
   const c = WARP_HEX[color] || Object.values(WARP_HEX)[hash(label.toLowerCase()) % 6];
-  return { id: 'warp:' + label.toLowerCase(), name: label, label, color: c, prefixes: [], warp: true, rug: mix(c, '#F6F0E2', 0.6), edge: mix(c, '#7A6A55', 0.35) };
+  return { id: 'warp:' + tab, name: label, label, color: c, prefixes: [], warp: true, rug: mix(c, '#F6F0E2', 0.6), edge: mix(c, '#7A6A55', 0.35) };
 }
 function warpSeats(members) {
   const tabs = new Map();
@@ -713,8 +713,8 @@ function warpSeats(members) {
         const focus = named.find(m => m.warp.focused);
         label = [...cnt.keys()].sort((a, b) => cnt.get(b) - cnt.get(a) || !!(focus && headOf(focus.name) === b) - !!(focus && headOf(focus.name) === a) || a.localeCompare(b))[0];
       }
-      const id = 'warp:' + label.toLowerCase();
-      isl = auto.get(id) || auto.set(id, warpIsland(label, ms.find(m => m.warp.color)?.warp.color)).get(id);
+      isl = warpIsland(label, ms.find(m => m.warp.color)?.warp.color, ms[0].warp.tab); // 同じ名前のタブが2つあっても、タブごとに別の島
+      auto.set(isl.id, isl);
     }
     for (const m of ms) seats.set(m.key, isl);
   }
@@ -1374,7 +1374,7 @@ function render(members, now) {
   bosses.slice(1).forEach(m => { m.island = OTHER; });
   if (bosses[0]) bosses[0].boss = true;
   list.forEach(m => { m.state = stateOf(m, now); });
-  const sig = islandsSig + JSON.stringify(AUTO.map(i => [i.id, i.label, i.color])) + JSON.stringify(list.map(m => [m.key, m.name, m.state, m.pending, m.island.id, asking(m), plateKey(m.name)])) + todayAsks().length;
+  const sig = islandsSig + JSON.stringify(AUTO.map(i => [i.id, i.label, i.color])) + JSON.stringify(list.map(m => [m.key, m.name, m.state, m.pending, m.island.id, !!m.warpSeat, asking(m), plateKey(m.name)])) + todayAsks().length;
   // ドラッグ中は部屋を作り直さない（つかんでいる人と島の場所が変わらないように）
   if (sig !== lastSig && !drag) { build(list); lastSig = sig; }
   update(list, now);
@@ -1554,7 +1554,7 @@ function ballDays(b) {
   return Math.max(0, Math.round((t - new Date(y, mo - 1, d)) / 864e5)) + 1 + '日目';
 }
 function ballIsland(b) {
-  const live = b.session && lastList.find(m => m.name === b.session);
+  const live = b.session && lastList.find(m => sameSession(b, m.name));
   if (live) return live.island;
   if (b.session) return islandOf(b.session);
   if (b.island) return islandOf(b.island);
@@ -2662,7 +2662,7 @@ window.addEventListener('pointermove', e => {
   if (!drag) {
     if (Math.hypot(e.clientX - press0.x, e.clientY - press0.y) < 6) return; // 少し動いただけなら、押した（カードを開く）とみなす
     // Warp のタブで座っている人は、タブを移さないと島が変わらないので、つかめない
-    if (press0.m.warpSeat) { press0 = null; return; }
+    if (lastList.find(x => x.key === press0.m.key)?.warpSeat) { press0 = null; return; }
     drag = { ...press0, hit: null, from: islandOf(press0.m.name).id };
     drag.btn.classList.add('lifted');
     if (drag.from !== BOSS.id) room.classList.add('dragging');

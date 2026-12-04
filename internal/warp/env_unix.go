@@ -24,8 +24,18 @@ func envOf(pids []int) map[int]string {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	out, err := exec.CommandContext(ctx, "ps", "eww", "-o", "pid=,command=", "-p", strings.Join(ids, ",")).Output()
-	if len(out) == 0 && err != nil {
-		return nil // 読めなかったプロセスは覚えず、次にまた読む
+	if ctx.Err() != nil {
+		return nil // 時間切れなら途中までの出力は使わない（次にまた読む）
 	}
-	return parseEnv(out)
+	if len(out) == 0 && err != nil {
+		return nil
+	}
+	got := parseEnv(out)
+	// 出てこなかったプロセス（終わった・ほかのユーザー）は Warp の外として覚え、毎回 ps をやり直さない
+	for _, p := range pids {
+		if _, ok := got[p]; !ok && p > 0 {
+			got[p] = ""
+		}
+	}
+	return got
 }

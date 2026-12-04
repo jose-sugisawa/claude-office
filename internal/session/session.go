@@ -82,9 +82,17 @@ type Watcher struct {
 	warp *warp.Reader        // nil なら Warp のタブを見ない
 }
 
+// userHome は Warp を探すホーム。CLAUDE_CONFIG_DIR で ~/.claude を動かしていても本当のホームを見る
+func userHome(root string) string {
+	if h, err := os.UserHomeDir(); err == nil {
+		return h
+	}
+	return filepath.Dir(root)
+}
+
 // NewWatcher は root（~/.claude）を読む Watcher を作る。
 func NewWatcher(root string) *Watcher {
-	return &Watcher{root: root, logs: map[string]logCache{}, warp: warp.New(filepath.Dir(root))}
+	return &Watcher{root: root, logs: map[string]logCache{}, warp: warp.New(userHome(root))}
 }
 
 // Snapshot は、動いている人を名前の順に返す。
