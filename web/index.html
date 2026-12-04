@@ -1476,8 +1476,14 @@ function update(list, now) {
 }
 
 let lastMembers = [];
-// 移り待ちの期限切れ。移す画面を開いたまま、まだコピーしていない（係名を打っている途中など）あいだは切らない
-function expired(key, p, now) { return now > p.until && !(mv && mv.key === key && !mv.copied); }
+// 移り待ちの期限切れ。移す画面を開いたまま、まだコピーしていない（係名を打っている途中など）あいだは切らない。
+// ただし、タブで別の名前に変えたときと、開いてから30分たったときは切る（待ちが残り続けないように）
+const TYPING_MAX_MS = 30 * 60e3;
+function expired(m, p, now) {
+  if (now <= p.until) return false;
+  const typing = mv && mv.key === m.key && !mv.copied && mv.name === m.name && now <= p.until - PENDING_MS + TYPING_MAX_MS;
+  return !typing;
+}
 function render(members, now) {
   lastMembers = members;
   const seats = warpSeats(members);
@@ -1485,15 +1491,19 @@ function render(members, now) {
     const seat = seats.get(m.key), pd = pending.get(m.key);
     if (seat && pd && pd.island === seat.id) { pending.delete(m.key); moved(m, seat); }
     else if (seat && pd && locked.has(m.key)) { pending.delete(m.key); if (mv && mv.key === m.key) closeMove(); } // タブで島が決まり、移せなくなった
-    else if (seat && pd && expired(m.key, pd, now)) { pending.delete(m.key); if (mv && mv.key === m.key) closeMove(); } // 移り待ちの期限切れは Warp の席より先に（席が1回だけ揺れないように）
+    else if (seat && pd && expired(m, pd, now)) { pending.delete(m.key); if (mv && mv.key === m.key) closeMove(); } // 移り待ちの期限切れは Warp の席より先に（席が1回だけ揺れないように）
     if (seat && !pending.has(m.key)) return { ...m, island: seat, pending: false, warpSeat: true, warpLock: locked.has(m.key), realAt: seat };
     let island = islandOf(m.name), pend = false;
     const p = pending.get(m.key);
     if (p && island.id === p.island) { pending.delete(m.key); moved(m, island); }
-    else if (p && expired(m.key, p, now)) { pending.delete(m.key); if (mv && mv.key === m.key) closeMove(); } // 期限切れなら、開いている移す画面も閉じる
+    else if (p && expired(m, p, now)) { pending.delete(m.key); if (mv && mv.key === m.key) closeMove(); } // 期限切れなら、開いている移す画面も閉じる
     else if (p) { const to = ISLANDS.find(i => i.id === p.island); if (to) { island = to; pend = true; } }
     return { ...m, island, pending: pend, realAt: seat || islandOf(m.name) }; // realAt：移り待ちのあいだも、本当の席を覚えておく
   });
+  // 閉じたセッションの待ちと、そのセッションを移す画面は片づける
+  const alive = new Set(members.map(m => m.key));
+  for (const k of [...pending.keys()]) if (!alive.has(k)) pending.delete(k);
+  if (mv && !alive.has(mv.key)) closeMove();
   // ボスの席は1つ。ボスの名前のセッションが何人かいたら、動いている中でいちばん新しい人を席に、ほかは「その他」に
   const bosses = list.filter(m => m.island === BOSS).sort((a, b) => b.since - a.since);
   bosses.slice(1).forEach(m => { m.island = OTHER; m.realAt = OTHER; });
@@ -3109,7 +3119,8 @@ function openMove(key, isl) {
   if (!m) return;
   if (selectedKey) select(selectedKey);
   clearTimeout(moveTimer);
-  mv = { key, head: isl.prefixes[0] || isl.id, copied: false, boss: isl === BOSS };
+  if (mv && !mv.copied && mv.key !== key) pending.delete(mv.key); // コピーしないまま別の人を移し始めたら、前の人の待ちは消す
+  mv = { key, name: m.name, head: isl.prefixes[0] || isl.id, copied: false, boss: isl === BOSS };
   pending.set(key, { island: isl.id, until: Date.now() + PENDING_MS });
   const from = seatOf(m);
   moveEl.querySelector('.from').replaceChildren('セッション ' + m.name + '（いまは「' + from.label + '」）→ ');
