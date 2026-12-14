@@ -117,14 +117,20 @@ func (s *Store) Put(in []Record) error {
 	}
 	return s.update(func(f *File) error {
 		at := map[string]int{}
+		reverted := map[string]bool{}
 		for i, r := range f.Reviews {
 			at[r.ID] = i
+			if r.Kind == KindRevert {
+				reverted[r.Ref] = true
+			}
 		}
 		for _, r := range in {
 			i, ok := at[r.ID]
 			switch {
 			case ok && f.Reviews[i].Kind != KindReview:
 				return fmt.Errorf("%s：その id は「戻す」の記録です", r.ID)
+			case ok && reverted[r.ID]: // 戻したあとに中身（係など）を変えると、戻すが別の係に効いてしまう
+				return fmt.Errorf("%s：もう戻されたレビューは置き換えられません", r.ID)
 			case ok:
 				f.Reviews[i] = r
 			default:
@@ -164,14 +170,8 @@ func (s *Store) Revert(ref string) (Record, error) {
 	return out, err
 }
 
-// revertID は「戻す」の記録の id。ref は idRe を通っているので、頭に付けても 80 文字に収まるよう切る。
-func revertID(ref string) string {
-	id := "revert:" + ref
-	if len(id) > 80 {
-		id = id[:80]
-	}
-	return id
-}
+// revertID は「戻す」の記録の id。切ると別のレビューと重なるので切らない（80 文字の決まりはボスが書く id だけ）。
+func revertID(ref string) string { return "revert:" + ref }
 
 // MarkRelayed は、ボスが係に伝え終えた「戻す」に印を付ける（ids は revert の記録の id）。
 func (s *Store) MarkRelayed(ids []string) error {
@@ -214,6 +214,11 @@ func (s *Store) read() (File, error) {
 	}
 	if err := json.Unmarshal(raw, &f); err != nil {
 		return f, fmt.Errorf("reviews.json が JSON として読めません: %w", err)
+	}
+	for i := range f.Reviews { // 手で書いた記録で kind が無ければレビューとして読む
+		if f.Reviews[i].Kind == "" {
+			f.Reviews[i].Kind = KindReview
+		}
 	}
 	return f, nil
 }
@@ -280,10 +285,22 @@ func Levels(f File) map[string]Status {
 		rec Record
 	}
 	evs := make([]ev, 0, len(f.Reviews))
+	reviewAt := map[string]time.Time{}
+	for _, r := range f.Reviews {
+		if t, err := time.Parse(time.RFC3339, r.At); err == nil && r.Kind != KindRevert {
+			if _, dup := reviewAt[r.ID]; !dup {
+				reviewAt[r.ID] = t
+			}
+		}
+	}
 	for i, r := range f.Reviews {
 		t, err := time.Parse(time.RFC3339, r.At)
 		if err != nil {
 			continue
+		}
+		// 戻すは元のレビューより後に効かせる（ボスが先の時刻を書いても、戻すが先に並んで消えないように）
+		if rt, ok := reviewAt[r.Ref]; r.Kind == KindRevert && ok && !t.After(rt) {
+			t = rt.Add(time.Nanosecond)
 		}
 		evs = append(evs, ev{t, i, r})
 	}

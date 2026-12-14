@@ -2,6 +2,7 @@ package review
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -203,5 +204,47 @@ func TestPutRejects(t *testing.T) {
 	f, _ := s.Load()
 	if f.Reviews[0].Likelihood != 0 || f.Reviews[0].Basis != "" {
 		t.Errorf("ボスが決めていないものの見込みは落とすはず: %+v", f.Reviews[0])
+	}
+}
+
+func TestReviewFixes(t *testing.T) {
+	// 戻すの時刻がレビューより前でも、レビューの後に効く
+	rs := reviews("app", 0, 10)
+	rs[9].DecidedByBoss = true
+	rs[9].At = t0.Add(48 * time.Hour).Format(time.RFC3339)
+	rv := Record{ID: "revert:app-9", At: t0.Add(time.Hour).Format(time.RFC3339), Role: "app", Kind: KindRevert, Ref: "app-9"}
+	if st := Levels(File{Reviews: append(rs, rv)})["app"]; st.Level != 0 || st.Reverted != 1 {
+		t.Errorf("先の時刻のレビューを戻しても下がらない: %+v", st)
+	}
+	// 長い id どうしの戻すが重ならない
+	s := newStore(t)
+	long := func(c string) Record {
+		id := c + "1234567890123456789012345678901234567890123456789012345678901234567890123456789"[:79]
+		return Record{ID: id, At: t0.Format(time.RFC3339), Role: "app", Result: OK, DecidedByBoss: true, Title: "t"}
+	}
+	a, b := long("a"), long("a")
+	b.ID = b.ID[:78] + "x"
+	if err := s.Put([]Record{a, b}); err != nil {
+		t.Fatal(err)
+	}
+	ra, err1 := s.Revert(a.ID)
+	rb, err2 := s.Revert(b.ID)
+	if err1 != nil || err2 != nil || ra.ID == rb.ID {
+		t.Errorf("戻すの id が重なる: %q %q %v %v", ra.ID, rb.ID, err1, err2)
+	}
+	// 戻したレビューは置き換えられない
+	a.Role = "blog"
+	if err := s.Put([]Record{a}); err == nil {
+		t.Error("戻したレビューを置き換えられた")
+	}
+}
+
+func TestKindMissingIsReview(t *testing.T) {
+	s := newStore(t)
+	if err := os.WriteFile(s.path, []byte(`{"reviews":[{"id":"x","at":"2026-12-14T10:00:00+09:00","role":"app","result":"ok","decided_by_boss":true,"title":"t"}]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Revert("x"); err != nil {
+		t.Errorf("kind の無い記録を戻せない: %v", err)
 	}
 }

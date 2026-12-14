@@ -138,7 +138,7 @@ claude -n blog@draft
 | Endpoint | |
 |---|---|
 | `GET /api/reviews` | Levels by session (`roles`: `level` 0–3, `reviews`, and in the last 20: `window`, `ok`, `reverted`, `clear_in` = reviews until a reverted one leaves), the level conditions (`steps`), and what the boss decided for you, newest first (`decided`, with `reverted`, `revert_id`, `relayed`) |
-| `POST /api/reviews` | Add or replace reviews (`[{"id","at","role","kind":"review","result","title","decided_by_boss","likelihood","basis","undo"}]`. `at` is RFC 3339, `result` is `ok` or `fix`. `decided_by_boss` needs a `title` and `result: ok`; `likelihood` (0–100), `basis`, and `undo` are kept only then) |
+| `POST /api/reviews` | Add or replace reviews (`[{"id","at","role","kind":"review","result","title","decided_by_boss","likelihood","basis","undo"}]`. `at` is RFC 3339, `result` is `ok` or `fix`. `decided_by_boss` needs a `title` and `result: ok`; `likelihood` (0–100), `basis`, and `undo` are kept only then. A review you have reverted can no longer be replaced) |
 | `POST /api/reviews/revert` | Undo a call the boss made (`{"ref"}`; from this screen's [戻す], once per review) |
 | `POST /api/reviews/relayed` | Mark reverts as passed on to the session (`{"ids":[revert_id]}`) |
 
