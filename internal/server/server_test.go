@@ -9,6 +9,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/jose-sugisawa/claude-office/internal/review"
 )
 
 func TestSameOrigin(t *testing.T) {
@@ -235,5 +238,111 @@ func TestBallsAPI(t *testing.T) {
 	}
 	if rec := do("POST", "/api/balls", "", `[{"id":"a","title":"t","holder":"you","step":4}]`); rec.Code != 400 {
 		t.Errorf("steps の無い step: %d", rec.Code)
+	}
+}
+
+func TestReviewsAPI(t *testing.T) {
+	dir := t.TempDir()
+	cfg := Config{Addr: "127.0.0.1:7777", Islands: filepath.Join(dir, "islands.json"), Decisions: filepath.Join(dir, "decisions.json"), Balls: filepath.Join(dir, "balls.json"), Reviews: filepath.Join(dir, "reviews.json"), Demo: true}
+	os.WriteFile(cfg.Islands, demoIslands, 0o644)
+	h := Handler(cfg, nil)
+	do := func(method, path, origin, body string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(method, path, strings.NewReader(body))
+		r.Host = "127.0.0.1:7777"
+		if origin != "" {
+			r.Header.Set("Origin", origin)
+		}
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, r)
+		return rec
+	}
+	type got struct {
+		Roles   map[string]struct{ Level, Reviews int }
+		Steps   []struct{ Reviews, Pct, Likelihood int }
+		Decided []struct {
+			ID       string
+			Reverted bool
+			RevertID string `json:"revert_id"`
+			Relayed  bool
+		}
+	}
+	read := func() got {
+		var g got
+		if err := json.Unmarshal(do("GET", "/api/reviews", "", "").Body.Bytes(), &g); err != nil {
+			t.Fatal(err)
+		}
+		return g
+	}
+	if g := read(); len(g.Roles) != 0 || len(g.Steps) != 4 || g.Decided == nil {
+		t.Fatalf("空のとき: %+v", g)
+	}
+	// ボス（curl）がレビューを書く。ほかのサイトからは書けない
+	var b strings.Builder
+	b.WriteString("[")
+	for i := 0; i < 10; i++ {
+		fmt.Fprintf(&b, `{"id":"r%d","at":"2026-12-14T10:%02d:00+09:00","role":"blog@draft","kind":"review","result":"ok"},`, i, i)
+	}
+	b.WriteString(`{"id":"r10","at":"2026-12-14T11:00:00+09:00","role":"blog@draft","result":"ok","title":"字間","decided_by_boss":true,"likelihood":90,"basis":"前と同じ","undo":"戻す"}]`)
+	if rec := do("POST", "/api/reviews", "https://evil.example", b.String()); rec.Code != 403 {
+		t.Errorf("ほかのサイトから書けた: %d", rec.Code)
+	}
+	if rec := do("POST", "/api/reviews", "", b.String()); rec.Code != 204 {
+		t.Fatalf("書けない: %d %s", rec.Code, rec.Body)
+	}
+	if g := read(); g.Roles["blog@draft"].Level != 1 || len(g.Decided) != 1 || g.Decided[0].Reverted {
+		t.Fatalf("段: %+v", g)
+	}
+	// 画面から戻す。ほかのサイトからは戻せない。2回は戻せない
+	if rec := do("POST", "/api/reviews/revert", "https://evil.example", `{"ref":"r10"}`); rec.Code != 403 {
+		t.Errorf("ほかのサイトから戻せた: %d", rec.Code)
+	}
+	if rec := do("POST", "/api/reviews/revert", "http://127.0.0.1:7777", `{"ref":"r10"}`); rec.Code != 200 {
+		t.Fatalf("戻せない: %d %s", rec.Code, rec.Body)
+	}
+	if rec := do("POST", "/api/reviews/revert", "http://127.0.0.1:7777", `{"ref":"r10"}`); rec.Code != 400 {
+		t.Errorf("2回戻せた: %d", rec.Code)
+	}
+	g := read()
+	if g.Roles["blog@draft"].Level != 0 || !g.Decided[0].Reverted || g.Decided[0].Relayed {
+		t.Fatalf("戻した後: %+v", g)
+	}
+	if rec := do("POST", "/api/reviews/relayed", "", `{"ids":["`+g.Decided[0].RevertID+`"]}`); rec.Code != 204 {
+		t.Errorf("伝えた印: %d", rec.Code)
+	}
+	if g := read(); !g.Decided[0].Relayed {
+		t.Errorf("伝えた印が付かない: %+v", g.Decided[0])
+	}
+	if rec := do("POST", "/api/reviews", "", `[{"id":"x","at":"2026-12-14T11:00:00+09:00","role":"a","kind":"revert","ref":"r1"}]`); rec.Code != 400 {
+		t.Errorf("ボスが revert を書けた: %d", rec.Code)
+	}
+	if rec := do("PUT", "/api/reviews", "", "[]"); rec.Code != 405 {
+		t.Errorf("PUT が %d", rec.Code)
+	}
+}
+
+func TestDemoReviewsLevels(t *testing.T) {
+	s := review.NewStore(filepath.Join(t.TempDir(), "reviews.json"))
+	if err := s.Put(demoReviews(time.Now())); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Revert("blog-button"); err != nil {
+		t.Fatal(err)
+	}
+	f, _ := s.Load()
+	lv := review.Levels(f)
+	for role, want := range map[string]int{"app@docs": 3, "app@review": 2, "app@api": 1, "app@ios": 0, "blog@draft": 1} {
+		if lv[role].Level != want {
+			t.Errorf("%s：段 %d、want %d（%+v）", role, lv[role].Level, want, lv[role])
+		}
+	}
+}
+
+func TestDecidedListTimeOrder(t *testing.T) {
+	f := review.File{Reviews: []review.Record{
+		{ID: "old", At: "2026-12-14T10:00:00+09:00", Kind: review.KindReview, DecidedByBoss: true},
+		{ID: "new", At: "2026-12-14T02:30:00Z", Kind: review.KindReview, DecidedByBoss: true},
+	}}
+	if got := decidedList(f); got[0].ID != "new" {
+		t.Errorf("時刻の順でない: %s が先", got[0].ID)
 	}
 }

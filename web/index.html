@@ -676,6 +676,53 @@ body.bp-on{overflow:hidden}
   #bpage .col .ch{display:none}
 }
 @media (prefers-reduced-motion: reduce){*{animation:none!important}}
+/* 係の段（reviews.json）：名札の段の札・上がった時の吹き出しときらっと・名人の金の点・カードの段とバー・ボスが決めた一覧 */
+.tag b.rank{flex:none;margin-left:-2px;font-size:10px;font-weight:700;line-height:15px;padding:0 4px;border-radius:3px;background:#2A1E1A;color:#fff;white-space:nowrap}
+.bubble.up{background:#fff;z-index:10}
+.bubble.up span{display:inline-block;overflow-wrap:anywhere}
+.cell.rankshow>.bubble:not(.up){visibility:hidden}
+.sparkle{position:absolute;left:12px;top:34px;width:126px;height:110px;pointer-events:none;z-index:9}
+.sparkle i{position:absolute;width:6px;height:6px;background:#fff;box-shadow:0 0 0 2px rgba(255,255,255,.35);opacity:0}
+.sparkle i.a{animation:spkA .6s steps(1) forwards}
+.sparkle i.b{animation:spkB .6s steps(1) forwards}
+@keyframes spkA{0%{opacity:1}50%{opacity:0}100%{opacity:0}}
+@keyframes spkB{0%{opacity:0}50%{opacity:1}100%{opacity:0}}
+.gold{position:absolute;width:5px;height:5px;background:#E8B84A;box-shadow:0 0 0 1px #2A1E1A;z-index:6;pointer-events:none}
+#card .trust{background:#F6EBD3;color:var(--ink);border-radius:12px;padding:10px 14px 12px;display:flex;flex-direction:column;gap:7px}
+#card .trust[hidden],#card .bdec[hidden],#card .trust [hidden],#card .bdec [hidden]{display:none!important}
+#card .trust .th{display:flex;align-items:center;gap:8px;font-size:12px;color:#6B5442}
+#card .trust .th b.rank{font-size:12px;font-weight:700;line-height:19px;padding:0 7px;border-radius:3px;background:#2A1E1A;color:#fff}
+#card .trust .steps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+#card .trust .steps span{font-size:12px;text-align:center;line-height:20px;border:1px solid rgba(42,30,26,.35);border-radius:4px;color:#6B5442}
+#card .trust .steps span.done{background:#2A1E1A;border-color:#2A1E1A;color:#fff}
+#card .trust .steps span.on{border:3px solid #2A1E1A;line-height:16px;color:#2A1E1A;font-weight:700}
+#card .trust .bar{display:flex;align-items:center;gap:10px}
+#card .trust .bar span{flex:1;height:8px;border-radius:4px;background:rgba(42,30,26,.15);overflow:hidden}
+#card .trust .bar i{display:block;height:100%;background:#2A1E1A}
+#card .trust .bar small{font-size:12px;font-weight:700;font-variant-numeric:tabular-nums}
+#card .trust .nx,#card .trust .top{font-size:13px;line-height:1.55}
+#card .trust .dl{font-size:12px;line-height:1.5;color:#6B5442}
+#card .bdec{display:flex;flex-direction:column;gap:4px;background:var(--night2);border-radius:12px;padding:10px 14px}
+#card .bdec .hd{display:flex;align-items:center;gap:10px}
+#card .bdec .hd b{font-size:15px}
+#card .bdec .hd small{color:var(--mute);font-size:12px}
+#card .bdec .hd .old{margin-left:auto;min-height:36px;padding:0 12px;font-size:13px;font-weight:400;background:transparent;color:var(--mute);box-shadow:none;border:1px solid #3D4570}
+#card .bdec .none{font-size:13px;color:var(--mute);padding:4px 0}
+#card .bdec .r{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:4px 12px;align-items:center;padding:7px 0;border-top:1px solid #3D4570}
+#card .bdec .r .at{font-size:12px;color:var(--mute);font-variant-numeric:tabular-nums;white-space:nowrap}
+#card .bdec .q span{display:block;font-size:14px;overflow-wrap:anywhere}
+#card .bdec .q small{display:block;font-size:12px;color:var(--mute)}
+#card .bdec .rv{min-height:36px;padding:0 14px;font-size:13px;background:transparent;color:#F4F1E8;border:1px solid #B4BAD4;box-shadow:none;border-radius:999px}
+#card .bdec .r.back .at,#card .bdec .r.back .q{opacity:.5}
+#card .bdec .pill{font-size:12px;color:var(--mute);border:1px solid #3D4570;border-radius:999px;padding:2px 10px;white-space:nowrap}
+#card .bdec .r.ask{border:2px solid #FFD27A;border-radius:10px;padding:7px 10px;margin:2px -10px}
+#card .bdec .cf{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:13px;color:#FFD27A}
+#card .bdec .cf button{min-height:36px;padding:0 14px;font-size:13px;box-shadow:none}
+#card .bdec .cf .yes{background:#FFD27A;color:var(--ink)}
+#card .bdec .cf .no{background:transparent;color:#F4F1E8;border:1px solid #3D4570}
+#card .bdec .toast{display:flex;align-items:center;gap:12px;margin-top:4px;padding:6px 6px 6px 14px;border-radius:12px;background:var(--ink);color:#FFF8E7;font-size:14px;font-weight:700}
+#card .bdec .toast span{flex:1}
+#card .bdec .toast button{min-height:40px;padding:0 12px;background:#FFD27A;color:var(--ink);box-shadow:none;font-weight:900}
 </style>
 </head>
 <body>
@@ -739,6 +786,8 @@ body.bp-on{overflow:hidden}
     <div class="meta"><b></b><span class="where"></span></div>
     <div class="name"></div>
     <div class="cwd"></div>
+    <div class="trust" hidden><div class="th"><b class="rank"></b><span>係の段</span></div><div class="steps"></div><div class="bar"><span><i></i></span><small></small></div><div class="top">いちばん上の段です</div><div class="nx"></div><div class="dl"></div></div>
+    <div class="bdec" hidden><div class="hd"><b></b><small>今日</small><button type="button" class="old"></button></div><div class="list"></div><div class="toast" role="status" hidden><span></span><button type="button">もとに戻す <kbd>Z</kbd></button></div></div>
     <div class="asked" hidden><i class="mega"></i><div><small></small><span></span></div></div>
     <div class="balls" hidden></div>
     <div class="text"></div>
@@ -913,7 +962,7 @@ function ago(ms) { const d = dur(ms); return d === '今' ? '今' : d + '前'; }
 
 // ---- ドット絵（16px 前後のタイルを3倍で描く） ----
 const O = '#2A1E1A';
-function standSvg(l, up) {
+function standSvg(l, up, lv = -1) {
   return `<svg width="51" height="72" viewBox="0 0 17 24" shape-rendering="crispEdges" aria-hidden="true">
 <rect x="3" y="0" width="10" height="1" fill="${O}"/><rect x="2" y="1" width="12" height="1" fill="${O}"/><rect x="1" y="2" width="14" height="9" fill="${O}"/><rect x="2" y="11" width="12" height="1" fill="${O}"/>
 <rect x="3" y="1" width="10" height="1" fill="${l.hair}"/><rect x="2" y="2" width="12" height="9" fill="${l.skin}"/><rect x="2" y="2" width="12" height="2" fill="${l.hair}"/>
@@ -923,18 +972,18 @@ function standSvg(l, up) {
 <rect x="1" y="13" width="2" height="6" fill="${O}"/><rect x="2" y="13" width="1" height="4" fill="${l.shirtDk}"/><rect x="2" y="17" width="1" height="1" fill="${l.skin}"/>
 ${up ? `<rect x="14" y="3" width="3" height="11" fill="${O}"/><rect x="15" y="5" width="1" height="8" fill="${l.shirtDk}"/><rect x="15" y="4" width="1" height="1" fill="${l.skin}"/>`
      : `<rect x="13" y="13" width="2" height="6" fill="${O}"/><rect x="13" y="13" width="1" height="4" fill="${l.shirtDk}"/><rect x="13" y="17" width="1" height="1" fill="${l.skin}"/>`}
-<rect x="3" y="19" width="10" height="5" fill="${O}"/><rect x="4" y="19" width="3" height="3" fill="${l.pants}"/><rect x="9" y="19" width="3" height="3" fill="${l.pants}"/></svg>`;
+<rect x="3" y="19" width="10" height="5" fill="${O}"/><rect x="4" y="19" width="3" height="3" fill="${l.pants}"/><rect x="9" y="19" width="3" height="3" fill="${l.pants}"/>${standAcc(l, lv, up)}</svg>`;
 }
-function sleepSvg(l) {
+function sleepSvg(l, lv = -1) {
   return `<svg width="66" height="39" viewBox="0 0 22 13" shape-rendering="crispEdges" aria-hidden="true">
 <rect x="0" y="7" width="22" height="6" fill="${O}"/><rect x="1" y="8" width="20" height="4" fill="${l.shirt}"/><rect x="1" y="11" width="20" height="1" fill="${l.shirtDk}"/>
 <rect x="1" y="8" width="2" height="2" fill="${l.skin}"/><rect x="19" y="8" width="2" height="2" fill="${l.skin}"/>
 <rect x="5" y="0" width="12" height="10" fill="${O}"/><rect x="6" y="1" width="10" height="3" fill="${l.hair}"/><rect x="8" y="1" width="4" height="1" fill="${l.hairHi}"/>
 <rect x="6" y="4" width="1" height="4" fill="${l.hair}"/><rect x="15" y="4" width="1" height="4" fill="${l.hair}"/><rect x="7" y="4" width="8" height="5" fill="${l.skin}"/>
-<rect x="8" y="6" width="2" height="1" fill="${O}"/><rect x="12" y="6" width="2" height="1" fill="${O}"/><rect x="7" y="7" width="1" height="1" fill="#F2A7A0"/><rect x="14" y="7" width="1" height="1" fill="#F2A7A0"/></svg>
+<rect x="8" y="6" width="2" height="1" fill="${O}"/><rect x="12" y="6" width="2" height="1" fill="${O}"/><rect x="7" y="7" width="1" height="1" fill="#F2A7A0"/><rect x="14" y="7" width="1" height="1" fill="#F2A7A0"/>${sleepAcc(l, lv)}</svg>
 <span class="snot"></span>`;
 }
-function deskSvg(on) {
+function deskSvg(on, extra = '') {
   const scr = on ? '#7FE0D0' : '#2C3140';
   return `<svg width="96" height="90" viewBox="0 0 32 30" shape-rendering="crispEdges" aria-hidden="true">
 <rect x="19" y="0" width="11" height="8" fill="${O}"/><rect x="20" y="1" width="9" height="6" fill="#3A3F4A"/><rect ${on ? 'class="glow"' : ''} x="21" y="2" width="7" height="4" fill="${scr}"/>
@@ -942,8 +991,71 @@ ${on ? '<rect x="22" y="3" width="4" height="1" fill="#fff" opacity=".8"/><rect 
 <rect x="24" y="8" width="1" height="2" fill="${O}"/><rect x="0" y="9" width="32" height="21" fill="${O}"/><rect x="1" y="10" width="30" height="12" fill="#D9B07F"/><rect x="1" y="10" width="30" height="1" fill="#EDC996"/>
 <rect x="3" y="13" width="8" height="1" fill="#C99C69"/><rect x="21" y="10" width="7" height="1" fill="${O}"/><rect x="6" y="16" width="10" height="3" fill="${O}"/><rect x="7" y="17" width="8" height="1" fill="#E6E8EE"/>
 <rect x="2" y="12" width="3" height="3" fill="#F4F1E8"/><rect x="1" y="22" width="30" height="6" fill="#A8774A"/><rect x="1" y="27" width="30" height="1" fill="#8A5E38"/>
-<rect x="22" y="23" width="7" height="3" fill="#B98757"/><rect x="24" y="24" width="3" height="1" fill="${O}"/></svg>`;
+<rect x="22" y="23" width="7" height="3" fill="#B98757"/><rect x="24" y="24" width="3" height="1" fill="${O}"/>${extra}</svg>`;
 }
+// ---- 係の段の絵（見習い・職人・親方・名人）。席の枠の大きさは変えず、名人の仕切りだけ席の上の空きに立つ ----
+// 人：係の色（l.shirt など）は残し、段の印は重ねる小物で出す
+const GOLD = '#E8B84A', CREAM = '#F1E8D8', JACKET = '#2F3640', LAPEL = '#4A5363', PHONE = '#8A93A3', CUP = '#5B6470';
+function frames(x1, x2, y, h) { // 眼鏡：左右の枠とつなぎ（細い線）
+  const f = x => `<rect x="${x + .25}" y="${y + .25}" width="2.5" height="${h - .5}" fill="none" stroke="${O}" stroke-width=".5"/>`;
+  return f(x1) + f(x2) + `<rect x="${x1 + 2.75}" y="${y + 1}" width="${x2 - x1 - 2.5}" height=".5" fill="${O}"/>`;
+}
+function standAcc(l, lv, up) {
+  if (lv === 0) return pxR(5, 12, 1, 3, '#F2D14A') + pxR(6, 12, 1, 3, '#4E9A5A'); // 若葉マーク
+  if (lv === 1) return pxR(3, 0, 10, 1, PHONE) + pxR(2, 1, 1, 1, PHONE) + pxR(13, 1, 1, 1, PHONE) + pxR(1, 2, 1, 2, PHONE) + pxR(14, 2, 1, 2, PHONE) // ヘッドホン
+    + pxR(0, 4, 2, 5, O) + pxR(0, 5, 1, 3, CUP) + (up ? '' : pxR(15, 4, 2, 5, O) + pxR(16, 5, 1, 3, CUP));
+  if (lv === 2) return pxR(7, 13, 2, 6, CREAM) + pxR(6, 13, 1, 6, l.shirtDk) + pxR(9, 13, 1, 6, l.shirtDk) + frames(4, 9, 5, 4); // 前の開いたカーディガン＋眼鏡
+  if (lv === 3) return pxR(4, 12, 3, 7, JACKET) + pxR(9, 12, 3, 7, JACKET) + pxR(6, 12, 1, 3, LAPEL) + pxR(9, 12, 1, 3, LAPEL) // 濃いジャケット（中に係の色）
+    + pxR(2, 13, 1, 4, JACKET) + (up ? pxR(15, 5, 1, 8, JACKET) : pxR(13, 13, 1, 4, JACKET))
+    + pxR(6, 12, 4, 1, l.shirtDk) + pxR(8, 13, 1, 3, l.shirtDk) + pxR(10, 13, 1, 1, GOLD); // スカーフと金のバッジ
+  return '';
+}
+function sleepAcc(l, lv) { // 寝姿は見える物だけ
+  if (lv === 0) return pxR(17, 8, 1, 3, '#F2D14A') + pxR(18, 8, 1, 3, '#4E9A5A');
+  if (lv === 1) return pxR(6, 0, 10, 1, PHONE) + pxR(3, 3, 2, 4, O) + pxR(3, 4, 1, 2, CUP) + pxR(17, 3, 2, 4, O) + pxR(18, 4, 1, 2, CUP);
+  if (lv === 2) return frames(7, 11, 5, 3) + pxR(18, 8, 1, 3, CREAM);
+  if (lv === 3) return pxR(3, 8, 2, 4, JACKET) + pxR(17, 8, 2, 4, JACKET) + pxR(5, 10, 12, 2, JACKET) + pxR(10, 10, 2, 2, l.shirt) + pxR(8, 10, 2, 1, l.shirtDk) + pxR(14, 10, 1, 1, GOLD);
+  return '';
+}
+// 机まわり：-1（段を使っていない）と職人は今の机。見習いは小さな机とノート PC、親方と名人は L 字の机・画面2つ・明かり
+function screen(x, y, w, h, on) {
+  return pxR(x, y, w, h, O) + pxR(x + 1, y + 1, w - 2, h - 2, '#3A3F4A') + `<rect ${on ? 'class="glow" ' : ''}x="${x + 2}" y="${y + 2}" width="${w - 4}" height="${h - 4}" fill="${on ? '#7FE0D0' : '#2C3140'}"/>`
+    + (on ? `<rect x="${x + 3}" y="${y + 3}" width="${Math.max(1, w - 7)}" height="1" fill="#fff" opacity=".8"/>` : '');
+}
+function pot(x, big) { // 机の上の鉢。下の端が机の縁（y=9）にそろう
+  return big
+    ? pxR(x, 0, 7, 6, O) + pxR(x + 1, 1, 5, 4, '#4F9A5B') + pxR(x + 2, 1, 1, 3, '#8FD08A') + pxR(x + 4, 2, 2, 2, '#3F7F4A') + pxR(x + 1, 5, 5, 5, O) + pxR(x + 2, 5, 3, 4, '#C0683F') + pxR(x + 2, 5, 3, 1, '#D98057')
+    : pxR(x, 2, 5, 4, O) + pxR(x + 1, 3, 3, 2, '#4F9A5B') + pxR(x + 2, 3, 1, 1, '#8FD08A') + pxR(x, 5, 5, 5, O) + pxR(x + 1, 5, 3, 4, '#C0683F') + pxR(x + 1, 5, 3, 1, '#D98057');
+}
+function deskOf(lv, on) {
+  if (lv === 0) return { left: 42, html: `<svg width="66" height="90" viewBox="0 0 22 30" shape-rendering="crispEdges" aria-hidden="true">`
+    + pxR(0, 9, 22, 21, O) + pxR(1, 10, 20, 12, '#D9B07F') + pxR(1, 10, 20, 1, '#EDC996')
+    + screen(5, 11, 12, 7, on) + pxR(4, 17, 14, 3, O) + pxR(5, 18, 12, 1, '#C9CDD6') // 机の上に開いたノート PC（顔を隠さない高さ）
+    + pxR(1, 22, 20, 6, '#A8774A') + pxR(1, 27, 20, 1, '#8A5E38') + pxR(7, 23, 8, 3, '#B98757') + pxR(10, 24, 2, 1, O) + '</svg>' };
+  if (lv < 2) return { left: 27, html: deskSvg(on, lv === 1 ? pot(1, false) : '') };
+  // 顔（机の左から 14〜29）の前には何も置かない。画面は顔の左右に1つずつ、明かりは左の画面の横、鉢は机の上の手前
+  const big = lv === 3;
+  return { left: 9, html: `<svg width="132" height="90" viewBox="0 0 44 30" shape-rendering="crispEdges" aria-hidden="true">`
+    + pxR(0, 9, 44, 21, O) + pxR(1, 10, 42, 12, '#D9B07F') + pxR(1, 10, 42, 1, '#EDC996')
+    + pxR(1, 22, 11, 6, '#D9B07F') + pxR(1, 27, 11, 1, '#C99C69') + pxR(12, 22, 1, 6, O) // L 字の手前の袖
+    + pxR(13, 22, 30, 6, '#A8774A') + pxR(13, 27, 30, 1, '#8A5E38') + pxR(31, 23, 7, 3, '#B98757') + pxR(33, 24, 3, 1, O)
+    + pxR(36, 13, 3, 3, '#F4F1E8') + pxR(4, 24, 4, 2, '#F4F1E8') + pxR(17, 16, 10, 3, O) + pxR(18, 17, 8, 1, '#E6E8EE')
+    + screen(1, 1, 9, 8, on) + screen(31, 0, 11, 9, on)
+    + pxR(12, 4, 1, 6, O) + pxR(10, 2, 5, 3, O) + pxR(11, 3, 3, 1, '#F3D27A') // 机の明かり
+    + (big ? pxR(1, 10, 9, 7, O) + pxR(2, 11, 7, 5, '#4F9A5B') + pxR(3, 11, 1, 4, '#8FD08A') + pxR(6, 12, 2, 2, '#3F7F4A') + pxR(3, 16, 5, 5, O) + pxR(4, 16, 3, 4, '#C0683F') + pxR(4, 16, 3, 1, '#D98057')
+      : pxR(2, 11, 6, 5, O) + pxR(3, 12, 4, 3, '#4F9A5B') + pxR(4, 12, 1, 2, '#8FD08A') + pxR(3, 15, 4, 5, O) + pxR(4, 15, 2, 4, '#C0683F') + pxR(4, 15, 2, 1, '#D98057'))
+    + '</svg>' };
+}
+// 名人：後ろに木の仕切り（小さな窓と本棚）と、足もとの敷物
+const BOOTH = `<svg width="132" height="72" viewBox="0 0 44 24" shape-rendering="crispEdges" aria-hidden="true">`
+  + pxR(0, 0, 44, 24, O) + pxR(1, 1, 42, 23, '#C9A47E') + pxR(1, 1, 42, 2, '#A8774A') + pxR(14, 3, 1, 21, '#B8936A') + pxR(29, 3, 1, 21, '#B8936A')
+  + pxR(2, 4, 11, 17, O) + pxR(3, 5, 9, 15, '#8A6440') + pxR(3, 10, 9, 1, O) + pxR(3, 15, 9, 1, O)
+  + pxR(4, 6, 2, 4, '#C4473A') + pxR(6, 7, 1, 3, '#4F79B7') + pxR(7, 6, 2, 4, GOLD) + pxR(10, 7, 1, 3, '#67B58A')
+  + pxR(4, 11, 1, 4, '#4F79B7') + pxR(5, 12, 2, 3, '#F4F1E8') + pxR(8, 11, 2, 4, '#C4473A')
+  + pxR(4, 16, 3, 4, '#67B58A') + pxR(8, 17, 3, 3, '#A781D0')
+  + pxR(31, 4, 11, 10, O) + pxR(32, 5, 9, 8, '#9FD3F0') + pxR(36, 5, 1, 8, '#F4F1E8') + pxR(32, 8, 9, 1, '#F4F1E8') + pxR(33, 6, 2, 1, '#fff') + '</svg>';
+const RUG = `<svg width="138" height="24" viewBox="0 0 46 8" shape-rendering="crispEdges" aria-hidden="true">`
+  + pxR(0, 0, 46, 8, O) + pxR(1, 1, 44, 6, '#C98A84') + pxR(2, 2, 42, 4, '#D9A6A0') + pxR(4, 3, 38, 2, '#E7BDB7') + '</svg>';
 // ボス：紺の帽子とネクタイ、クリップボード。確認待ちのときは手を挙げる
 function bossSvg(up) {
   return `<svg width="66" height="93" viewBox="0 0 17 24" shape-rendering="crispEdges" aria-hidden="true">
@@ -1189,9 +1301,16 @@ function buildWall(roomW, wp) {
 function buildCell(parent, m, x, y) {
   const cell = el('div', 'abs cell' + (m.pending ? ' pending' : ''), parent, { left: x + 'px', top: y + 'px' });
   const look = LOOKS[hash(m.name) % LOOKS.length];
+  const lv = m.level ?? -1;
   if (m.state === 'busy' || m.state === 'turn') el('div', 'abs lamp', cell);
-  svg(cell, CHAIR, 'scenery', { left: '46px', top: '40px', zIndex: 1 });
-  svg(cell, deskSvg(m.state === 'busy'), 'scenery', { left: '27px', top: '62px', zIndex: 3 });
+  if (lv === 3) {
+    svg(cell, BOOTH, 'scenery', { left: '9px', top: '6px', zIndex: 0 });
+    svg(cell, RUG, 'scenery', { left: '6px', top: '138px', zIndex: 0 });
+    [[98, 10], [116, 14], [136, 9]].forEach(([x, y]) => el('i', 'gold', cell, { left: x + 'px', top: y + 'px' }));
+  }
+  if (lv !== 0) svg(cell, CHAIR, 'scenery', { left: '46px', top: '40px', zIndex: 1 }); // 見習いは背のない丸い腰かけ（机に隠れる）
+  const desk = deskOf(lv, m.state === 'busy');
+  svg(cell, desk.html, 'scenery', { left: desk.left + 'px', top: '62px', zIndex: 3 });
 
   let bubble = null;
   bubble = el('div', 'bubble ' + m.state, cell);
@@ -1199,10 +1318,8 @@ function buildCell(parent, m, x, y) {
 
   const tag = el('div', 'tag ' + m.state, cell);
   el('i', '', tag).style.background = `var(--${m.state})`;
-  // 「島の呼び名@係名」なら、島に座っているので名札は係名だけにする（カードとボードはセッション名の全体）
-  const at = m.island.id !== OTHER.id ? m.name.indexOf('@') : -1;
-  const short = at > 0 && m.name.slice(at + 1) ? m.name.slice(at + 1) : m.name;
-  el('span', '', tag).textContent = m.pending ? '移り待ち' : short;
+  el('span', '', tag).textContent = m.pending ? '移り待ち' : tagName(m);
+  if (lv >= 1 && !m.pending) el('b', 'rank', tag).textContent = RANK_NAME[lv]; // 見習いには出さない
   tag.title = m.name;
   // ボスに頼まれた作業の途中なら、名札にメガホンの印（返事を終えたら消える）
   if (asking(m)) { el('i', 'mega', tag).innerHTML = MEGA; tag.querySelector('.mega').style.color = '#FBF6EA'; tag.title = m.name + '（ボスに頼まれた作業の途中）'; }
@@ -1211,13 +1328,13 @@ function buildCell(parent, m, x, y) {
   let btn;
   if (m.state === 'sleep') {
     btn = el('button', 'crew sleeper', cell);
-    btn.innerHTML = sleepSvg(look);
+    btn.innerHTML = sleepSvg(look, lv);
     btn.setAttribute('aria-label', m.name + ' のカードを開く');
     const zz = el('div', 'abs zz', cell);
     ['z', 'Z', 'Z'].forEach(t => { el('span', '', zz).textContent = t; });
   } else {
     btn = el('button', 'crew stand' + (m.state === 'turn' ? ' hop' : ''), cell);
-    btn.innerHTML = standSvg(look, m.state === 'turn');
+    btn.innerHTML = standSvg(look, m.state === 'turn', lv);
     btn.setAttribute('aria-label', m.name + ' のカードを開く');
   }
   btn.type = 'button';
@@ -1226,7 +1343,13 @@ function buildCell(parent, m, x, y) {
   if (m.key === selectedKey) btn.classList.add('sel');
   const gauge = el('i', '', el('div', 'gauge', cell));
   const gpct = el('span', 'gpct', cell);
-  refs.set(m.key, { bubble, btn, gauge, gpct });
+  refs.set(m.key, { bubble, btn, gauge, gpct, cell });
+  if (rankNow && rankNow.key === m.key) rankBubble(cell);
+}
+// 「島の呼び名@係名」なら、島に座っているので名札は係名だけにする（カードとボードはセッション名の全体）
+function tagName(m) {
+  const at = m.island.id !== OTHER.id ? m.name.indexOf('@') : -1;
+  return at > 0 && m.name.slice(at + 1) ? m.name.slice(at + 1) : m.name;
 }
 
 function asking(m) { return !!m.asked && m.state === 'busy'; }
@@ -1433,6 +1556,8 @@ function build(list) {
     if (isl.id === OTHER.id && members.length) el('div', 'abs draghint', box, { right: '16px', top: '6px' }).textContent = rawIslands.length ? '島へドラッグで移せます' : '「＋ 島を作る」へドラッグで、島を作って移せます';
     members.forEach((m, i) => buildCell(box, m, 6 + (i % PER_ROW) * CELL_W, 50 + Math.floor(i / PER_ROW) * CELL_H));
   }
+  // 名札が狭いとき（名前が長い）は、名前を縮める前に段の札を消す
+  room.querySelectorAll('.tag b.rank').forEach(b => { const n = b.previousElementSibling; if (n.scrollWidth > n.clientWidth + 1) b.remove(); });
   svg(room, PLANT, 'scenery', { left: '2px', top: (WALL - 40) + 'px', zIndex: 6 });
   svg(room, PLANT, 'scenery', { left: (roomW - 52) + 'px', top: (P.height - 180) + 'px', zIndex: 6 });
   roomH = P.height;
@@ -1518,8 +1643,8 @@ function render(members, now) {
   const bosses = list.filter(m => m.island === BOSS).sort((a, b) => b.since - a.since);
   bosses.slice(1).forEach(m => { m.island = OTHER; m.realAt = OTHER; });
   if (bosses[0]) bosses[0].boss = true;
-  list.forEach(m => { m.state = stateOf(m, now); });
-  const sig = islandsSig + JSON.stringify(AUTO.map(i => [i.id, i.label, i.color])) + JSON.stringify(list.map(m => [m.key, m.name, m.state, m.pending, m.island.id, !!m.warpSeat, !!m.warpLock, asking(m), plateKey(m.name)])) + todayAsks().length;
+  list.forEach(m => { m.state = stateOf(m, now); m.level = levelOf(m); });
+  const sig = islandsSig + JSON.stringify(AUTO.map(i => [i.id, i.label, i.color])) + JSON.stringify(list.map(m => [m.key, m.name, m.state, m.pending, m.island.id, !!m.warpSeat, !!m.warpLock, asking(m), plateKey(m.name), m.level])) + todayAsks().length;
   // ドラッグ中は部屋を作り直さない（つかんでいる人と島の場所が変わらないように）
   lastList = list; // 日報（drawDaily）が今の席で数えるように、組み立てる前に入れる
   if (sig !== lastSig && !drag) { build(list); lastSig = sig; }
@@ -1533,6 +1658,7 @@ function render(members, now) {
   if (selectedKey) fillCard(now);
   if (card.dataset.mode === 'ball') fillBallCard();
   drawBallPage(now);
+  checkRankUps(list);
 }
 
 function fit() {
@@ -1582,6 +1708,8 @@ function fillCard(now) {
   const when = m.state === 'busy' ? '始めて ' + dur(now - m.since) : m.boss && m.state === 'idle' ? '最後の見回り ' + ago(now - m.since) : ago(now - m.since);
   card.querySelector('.where').textContent = m.island.label + '・' + label + '・' + when;
   card.querySelector('.name').textContent = m.name;
+  fillTrust(m);
+  fillBossDecided(m);
   const c = m.ctx;
   card.querySelector('.cwd').textContent = (m.cwd || m.dir || '') + (c ? '・コンテキスト ' + Math.round(c.used) + '%（' + tok(c.tokens) + ' / ' + tok(c.size) + '）' : '・コンテキスト —（話しかけると出ます）');
   card.querySelector('.text').textContent = m.excerpt || '';
@@ -1648,6 +1776,206 @@ document.addEventListener('keydown', e => {
   else if (card.dataset.mode === 'island') closeIsland();
   else if (card.dataset.mode === 'ball') closeBallCard();
   else if (selectedKey) select(selectedKey);
+});
+
+// ---- 係の段（reviews.json。ボスがレビューを1件ずつ書き、オフィスは読むだけ。書くのは「戻す」の1行だけで、ボスが読んで係に伝える） ----
+// 段は記録を古い順に読み直してサーバーが決める（保存しない）。レビューの記録が1件も無ければ段は出さず、席は今までの見た目のまま
+const RANK_NAME = ['見習い', '職人', '親方', '名人'];
+let TRUST = null, trustSig = '', reviewsBusy = false;
+function trustOn() { return !!TRUST && Object.keys(TRUST.roles).length > 0; }
+function roleKey(name) { return String(name).trim().toLowerCase(); }
+// 段：-1 は出さない（段を使っていない・ボス・名前を付けていないセッション）
+function levelOf(m) {
+  if (!trustOn() || m.boss || isBoss(m.name) || !m.named) return -1;
+  const s = TRUST.roles[roleKey(m.name)];
+  return s ? s.level : 0;
+}
+async function loadReviews(force) {
+  if (reviewsBusy && !force) return;
+  reviewsBusy = true;
+  try {
+    const r = await fetch('/api/reviews', { cache: 'no-store' });
+    if (!r.ok) return;
+    const j = await r.json();
+    const sig = JSON.stringify(j);
+    if (sig === trustSig) return;
+    trustSig = sig;
+    TRUST = { roles: j.roles || {}, steps: j.steps || [], window: j.window || 20, decided: j.decided || [] };
+    render(lastMembers, Date.now());
+  } catch (e) {} finally { reviewsBusy = false; }
+}
+
+// 上がった時：その席の上に吹き出しを4秒・1回だけ（音なし）。机まわりが 0.6 秒きらっと光る（動きを減らす設定では吹き出しだけ）。
+// どの段まで見せたかはブラウザに覚える（閉じている間に上がった分は、次に開いた時に1回）。下がった時は何も出さない
+let rankSeen = load('office.rankSeen', null), rankQ = [], rankNow = null, rankTimer = 0;
+function checkRankUps(list) {
+  if (!trustOn()) return;
+  let changed = false;
+  if (!rankSeen) { // はじめて開いたときは、今の段を覚えるだけで知らせない
+    rankSeen = {};
+    for (const [k, st] of Object.entries(TRUST.roles)) rankSeen[k] = st.level;
+    changed = true;
+  }
+  for (const m of list) {
+    if (m.level < 0) continue;
+    const k = roleKey(m.name), prev = rankSeen[k];
+    if (prev === m.level) continue;
+    if (prev !== undefined && m.level > prev && !rankQ.some(q => q.key === m.key)) rankQ.push({ key: m.key, parts: [tagName(m) + ' が', RANK_NAME[m.level] + 'に', 'なりました'] });
+    rankSeen[k] = m.level;
+    changed = true;
+  }
+  if (changed) save('office.rankSeen', rankSeen);
+  if (!rankNow && rankQ.length) nextRank();
+}
+function nextRank() {
+  clearTimeout(rankTimer);
+  rankNow = null;
+  room.querySelectorAll('.bubble.up, .sparkle').forEach(b => b.remove());
+  room.querySelectorAll('.cell.rankshow').forEach(c => c.classList.remove('rankshow'));
+  while (rankQ.length) {
+    const q = rankQ.shift(), r = refs.get(q.key);
+    if (!r || !r.cell) continue; // 席がもう無い
+    rankNow = q;
+    rankBubble(r.cell);
+    if (!reduceMotion.matches) {
+      const sp = el('div', 'sparkle', r.cell);
+      [[8, 30, 'a'], [96, 8, 'a'], [56, 70, 'a'], [26, 4, 'b'], [112, 52, 'b'], [70, 34, 'b']].forEach(([x, y, c]) => el('i', c, sp, { left: x + 'px', top: y + 'px' }));
+      setTimeout(() => sp.remove(), 700);
+    }
+    rankTimer = setTimeout(nextRank, 4000); // 2つ以上の係が同時に上がったら、4秒ずつ順に
+    return;
+  }
+}
+function rankBubble(cell) {
+  cell.classList.add('rankshow');
+  const b = el('div', 'bubble up', cell); // 言葉の途中で折り返さないよう、文節ごとに切る
+  rankNow.parts.forEach(t => { el('span', '', b).textContent = t; });
+}
+
+// 係のカード：段の札・4つの四角・次の段までのバー（件数で満ちる）と、ボスが代わりに決めてよい範囲。順位・ほかの係との比べ・点数は出さない
+function fillTrust(m) {
+  const box = card.querySelector('.trust');
+  box.hidden = !(m.level >= 0);
+  if (box.hidden) return;
+  const s = TRUST.roles[roleKey(m.name)] || { level: 0, reviews: 0, window: 0, ok: 0, reverted: 0, clear_in: 0 };
+  box.querySelector('.th b').textContent = RANK_NAME[s.level];
+  const steps = box.querySelector('.steps');
+  steps.replaceChildren();
+  RANK_NAME.forEach((n, i) => { el('span', i < s.level ? 'done' : i === s.level ? 'on' : '', steps).textContent = n; });
+  const top = s.level >= RANK_NAME.length - 1, bar = box.querySelector('.bar'), nx = box.querySelector('.nx');
+  bar.hidden = nx.hidden = top;
+  box.querySelector('.top').hidden = !top;
+  if (!top) {
+    const st = TRUST.steps[s.level + 1];
+    bar.querySelector('i').style.width = Math.min(100, s.reviews / st.reviews * 100) + '%';
+    bar.querySelector('small').textContent = s.reviews + '/' + st.reviews;
+    const parts = [];
+    if (s.reviews < st.reviews) parts.push('あと ' + (st.reviews - s.reviews) + ' 件');
+    parts.push('一発で通った ' + st.pct + '% 以上（今 ' + (s.window ? Math.round(s.ok / s.window * 100) + '%' : '—') + '）');
+    parts.push(s.reverted ? '戻された件が直近 ' + TRUST.window + ' 件から抜けるまで、あと ' + s.clear_in + ' 件' : '戻された 0 のまま');
+    nx.textContent = RANK_NAME[s.level + 1] + 'まで：' + parts.join('・');
+  }
+  const like = TRUST.steps[s.level] && TRUST.steps[s.level].likelihood;
+  box.querySelector('.dl').textContent = 'ボスが代わりに決めてよい：' + (like ? '見込み ' + like + '% 以上の仕上げ' : 'なし（仕上げもボス経由であなたへ）');
+}
+
+// ボスのカード：ボスが代わりに決めた一覧（今日のぶん。古い物は「これまで」で開く）と「戻す」。直しを返したレビューは出さない
+let decOld = false, decConfirm = '', revertWait = null; // revertWait：戻すを押して、もとに戻せる間 { ref, timer }。その間は revert を書かない
+function dayKey(t) { const d = new Date(t); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+function fillBossDecided(m) {
+  const box = card.querySelector('.bdec');
+  const all = TRUST ? TRUST.decided : [];
+  box.hidden = !m.boss || !all.length;
+  if (box.hidden) return;
+  const today = todayStr(), isToday = d => dayKey(Date.parse(d.at)) === today;
+  const todays = all.filter(isToday), olds = all.filter(d => !isToday(d));
+  const rows = decOld ? all.slice(0, 60) : todays;
+  const sig = JSON.stringify([trustSig.length, rows.map(d => [d.id, d.reverted]), olds.length, decOld, decConfirm, revertWait && revertWait.ref, today]);
+  if (box.dataset.sig === sig) return; // 3秒ごとに作り直すと、押そうとしているボタンのフォーカスが外れるので、変わった時だけ
+  box.dataset.sig = sig;
+  box.querySelector('.hd b').textContent = 'ボスが決めた ' + todays.length;
+  box.querySelector('.hd small').textContent = decOld ? '今日とこれまで' : '今日';
+  const ob = box.querySelector('.old');
+  ob.hidden = !olds.length;
+  ob.textContent = decOld ? '今日だけ' : 'これまで（' + olds.length + '）';
+  const list = box.querySelector('.list');
+  list.replaceChildren();
+  if (!rows.length) el('div', 'none', list).textContent = '今日はまだありません';
+  for (const d of rows) {
+    const t = Date.parse(d.at), gone = d.reverted || (revertWait && revertWait.ref === d.id);
+    const r = el('div', 'r' + (gone ? ' back' : ''), list);
+    r.dataset.id = d.id;
+    el('span', 'at', r).textContent = (isToday(d) ? '' : dateLabel(t) + ' ') + hhmm(t);
+    const q = el('div', 'q', r);
+    el('span', '', q).textContent = d.role + '：' + d.title;
+    el('small', '', q).textContent = 'ボス OK' + (d.likelihood ? '・見込み ' + d.likelihood + '%' : '') + (d.basis ? '（' + d.basis + '）' : '');
+    if (gone) { el('span', 'pill', r).textContent = '戻した'; continue; }
+    const b = el('button', 'rv', r);
+    b.type = 'button';
+    b.textContent = '戻す';
+    b.addEventListener('click', () => { decConfirm = d.id; fillBossDecided(m); list.querySelector('.cf .yes')?.focus(); });
+    if (decConfirm !== d.id) continue;
+    r.classList.add('ask');
+    const cf = el('div', 'cf', r), lv = (TRUST.roles[roleKey(d.role)] || { level: 0 }).level;
+    el('span', '', cf).textContent = lv > 0 ? '戻すと ' + d.role + ' は ' + RANK_NAME[lv] + ' から ' + RANK_NAME[lv - 1] + ' に下がります。' : '戻しても ' + d.role + ' は見習いのままです（これより下の段はありません）。';
+    const yes = el('button', 'yes', cf), no = el('button', 'no', cf);
+    yes.type = no.type = 'button';
+    yes.textContent = '戻す';
+    no.textContent = 'やめる';
+    yes.addEventListener('click', () => doRevert(d.id, m));
+    no.addEventListener('click', () => { decConfirm = ''; fillBossDecided(m); list.querySelector(`[data-id="${CSS.escape(d.id)}"] .rv`)?.focus(); });
+  }
+}
+card.querySelector('.bdec .old').addEventListener('click', () => {
+  decOld = !decOld;
+  const m = lastList.find(x => x.key === selectedKey);
+  if (m) fillBossDecided(m);
+});
+function rvToast(text, undo) {
+  const t = card.querySelector('.bdec .toast');
+  t.querySelector('span').textContent = text;
+  t.querySelector('button').hidden = !undo;
+  t.hidden = false;
+}
+function doRevert(id, m) {
+  flushRevert();
+  decConfirm = '';
+  revertWait = { ref: id, timer: setTimeout(flushRevert, UNDO_MS) };
+  rvToast('戻しました。ボスが係に伝えます', true);
+  fillBossDecided(m);
+  card.querySelector('.bdec .toast button').focus();
+}
+function undoRevert() {
+  if (!revertWait) return;
+  clearTimeout(revertWait.timer);
+  const ref = revertWait.ref;
+  revertWait = null;
+  card.querySelector('.bdec .toast').hidden = true;
+  const m = lastList.find(x => x.key === selectedKey);
+  if (m && m.boss) { fillBossDecided(m); card.querySelector(`.bdec [data-id="${CSS.escape(ref)}"] .rv`)?.focus(); }
+}
+card.querySelector('.bdec .toast button').addEventListener('click', undoRevert);
+async function flushRevert(keepalive) {
+  if (!revertWait) return;
+  clearTimeout(revertWait.timer);
+  const ref = revertWait.ref;
+  revertWait = null;
+  card.querySelector('.bdec .toast').hidden = true;
+  try {
+    const r = await fetch('/api/reviews/revert', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ref }), keepalive: keepalive === true });
+    if (!r.ok) throw new Error(await r.text());
+  } catch (e) {
+    rvToast('戻せませんでした：' + (e.message || '').trim(), false);
+    setTimeout(() => { card.querySelector('.bdec .toast').hidden = true; }, 5000);
+  }
+  await loadReviews(true);
+}
+addEventListener('pagehide', () => flushRevert(true)); // 閉じるときは、もとに戻せる間でもすぐ書く
+document.addEventListener('keydown', e => {
+  if (!revertWait || e.key.toLowerCase() !== 'z' || e.metaKey || e.ctrlKey || e.altKey || e.isComposing || !dboxEl.hidden) return;
+  if (e.target.matches?.('input,textarea,select')) return;
+  e.preventDefault();
+  undoRevert();
 });
 
 // ---- ボール：だれが次の一手を持っているか（balls.json。ボスが一覧を置き、画面で済んだ・あとで・詰まったを付ける。ボスが読んで係に伝える） ----
@@ -3213,6 +3541,7 @@ async function tick() {
     render(crew, Date.now());
     loadDecisions();
     loadBalls();
+    loadReviews();
     document.getElementById('err').style.display = 'none';
   } catch (e) {
     const err = document.getElementById('err');
