@@ -178,7 +178,7 @@ func TestPutRejects(t *testing.T) {
 		func(r *Record) { r.Result = "great" },
 		func(r *Record) { r.Role = "" },
 		func(r *Record) { r.At = "12/14 10:42" },
-		func(r *Record) { r.DecidedByBoss = true }, // title が無い
+		func(r *Record) { r.DecidedByBoss = true },               // title が無い
 		func(r *Record) { r.DecidedByBoss, r.Title = true, "x" }, // likelihood が無い
 		func(r *Record) { r.DecidedByBoss, r.Title, r.Result = true, "x", Fix },
 		func(r *Record) { r.Likelihood = 120 },
