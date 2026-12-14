@@ -679,6 +679,7 @@ body.bp-on{overflow:hidden}
 /* 係の段（reviews.json）：名札の段の札・上がった時の吹き出しときらっと・名人の金の点・カードの段とバー・ボスが決めた一覧 */
 .tag b.rank{flex:none;margin-left:-2px;font-size:10px;font-weight:700;line-height:15px;padding:0 4px;border-radius:3px;background:#2A1E1A;color:#fff;white-space:nowrap}
 .bubble.up{background:#fff;z-index:10}
+.bubble.up span{display:inline-block;overflow-wrap:anywhere}
 .cell.rankshow>.bubble:not(.up){visibility:hidden}
 .sparkle{position:absolute;left:12px;top:34px;width:126px;height:110px;pointer-events:none;z-index:9}
 .sparkle i{position:absolute;width:6px;height:6px;background:#fff;box-shadow:0 0 0 2px rgba(255,255,255,.35);opacity:0}
@@ -714,6 +715,7 @@ body.bp-on{overflow:hidden}
 #card .bdec .rv{min-height:36px;padding:0 14px;font-size:13px;background:transparent;color:#F4F1E8;border:1px solid #B4BAD4;box-shadow:none;border-radius:999px}
 #card .bdec .r.back .at,#card .bdec .r.back .q{opacity:.5}
 #card .bdec .pill{font-size:12px;color:var(--mute);border:1px solid #3D4570;border-radius:999px;padding:2px 10px;white-space:nowrap}
+#card .bdec .r.ask{border:2px solid #FFD27A;border-radius:10px;padding:7px 10px;margin:2px -10px}
 #card .bdec .cf{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:13px;color:#FFD27A}
 #card .bdec .cf button{min-height:36px;padding:0 14px;font-size:13px;box-shadow:none}
 #card .bdec .cf .yes{background:#FFD27A;color:var(--ink)}
@@ -1304,7 +1306,7 @@ function buildCell(parent, m, x, y) {
   if (lv === 3) {
     svg(cell, BOOTH, 'scenery', { left: '9px', top: '6px', zIndex: 0 });
     svg(cell, RUG, 'scenery', { left: '6px', top: '138px', zIndex: 0 });
-    [[3, 22], [141, 44], [5, 112]].forEach(([x, y]) => el('i', 'gold', cell, { left: x + 'px', top: y + 'px' }));
+    [[98, 10], [116, 14], [136, 9]].forEach(([x, y]) => el('i', 'gold', cell, { left: x + 'px', top: y + 'px' }));
   }
   if (lv !== 0) svg(cell, CHAIR, 'scenery', { left: '46px', top: '40px', zIndex: 1 }); // 見習いは背のない丸い腰かけ（机に隠れる）
   const desk = deskOf(lv, m.state === 'busy');
@@ -1818,7 +1820,7 @@ function checkRankUps(list) {
     if (m.level < 0) continue;
     const k = roleKey(m.name), prev = rankSeen[k];
     if (prev === m.level) continue;
-    if (prev !== undefined && m.level > prev && !rankQ.some(q => q.key === m.key)) rankQ.push({ key: m.key, text: tagName(m) + ' が' + RANK_NAME[m.level] + 'になりました' });
+    if (prev !== undefined && m.level > prev && !rankQ.some(q => q.key === m.key)) rankQ.push({ key: m.key, parts: [tagName(m) + ' が', RANK_NAME[m.level] + 'に', 'なりました'] });
     rankSeen[k] = m.level;
     changed = true;
   }
@@ -1846,7 +1848,8 @@ function nextRank() {
 }
 function rankBubble(cell) {
   cell.classList.add('rankshow');
-  el('div', 'bubble up', cell).textContent = rankNow.text;
+  const b = el('div', 'bubble up', cell); // 言葉の途中で折り返さないよう、文節ごとに切る
+  rankNow.parts.forEach(t => { el('span', '', b).textContent = t; });
 }
 
 // 係のカード：段の札・4つの四角・次の段までのバー（件数で満ちる）と、ボスが代わりに決めてよい範囲。順位・ほかの係との比べ・点数は出さない
@@ -1912,6 +1915,7 @@ function fillBossDecided(m) {
     b.textContent = '戻す';
     b.addEventListener('click', () => { decConfirm = d.id; fillBossDecided(m); list.querySelector('.cf .yes')?.focus(); });
     if (decConfirm !== d.id) continue;
+    r.classList.add('ask');
     const cf = el('div', 'cf', r), lv = (TRUST.roles[roleKey(d.role)] || { level: 0 }).level;
     el('span', '', cf).textContent = lv > 0 ? '戻すと ' + d.role + ' は ' + RANK_NAME[lv] + ' から ' + RANK_NAME[lv - 1] + ' に下がります。' : '戻しても ' + d.role + ' は見習いのままです（これより下の段はありません）。';
     const yes = el('button', 'yes', cf), no = el('button', 'no', cf);
