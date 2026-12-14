@@ -122,7 +122,8 @@ func decidedList(f review.File) []decided {
 		}
 		out = append(out, d)
 	}
-	sort.SliceStable(out, func(i, j int) bool { return out[i].At > out[j].At })
+	at := func(d decided) time.Time { t, _ := time.Parse(time.RFC3339, d.At); return t } // 時差の違う文字列のままでは時刻の順にならない
+	sort.SliceStable(out, func(i, j int) bool { return at(out[i]).After(at(out[j])) })
 	if len(out) > keepDecided {
 		out = out[:keepDecided]
 	}

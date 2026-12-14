@@ -119,7 +119,7 @@ claude -n blog@draft
 | `POST /api/balls/mark` | Set or clear a mark (`{"id","mark","note","by"}`; `mark` is `done`, `later`, `stuck`, or empty to clear. When the boss copies a "done" it heard in chat, it sets `by` to `chat`; the ball page sends `page`. `{"mark":"open"}` without an `id` records that the ball page was opened, once a day with a count) |
 | `POST /api/balls/relayed` | Mark as read by the boss (`{"marks":[{"id","at"}]}`, with the `at` of each mark as `GET` returned it; a mark changed on the screen after that is not marked read. A read mark can no longer be changed from the screen, and is cleared when the list is replaced) |
 
-**Trust levels**: the boss writes one line per review to `~/.claude/office/reviews.json`, and the office only reads it to show each session's level. The only thing the office writes there is a "revert" when you press [戻す]. With no reviews at all, no levels are shown and the desks look as before.
+**Trust levels**: the boss records each review with `POST /api/reviews` (curl), and the office keeps them in `~/.claude/office/reviews.json` and reads them to show each session's level. Do not edit the file by hand: the office also writes to it when you press [戻す] (a "revert"), and a hand edit made at the same moment would be lost. With no reviews at all, no levels are shown and the desks look as before.
 
 | Level | Goes up when | The boss may decide for you |
 |---|---|---|

@@ -336,3 +336,13 @@ func TestDemoReviewsLevels(t *testing.T) {
 		}
 	}
 }
+
+func TestDecidedListTimeOrder(t *testing.T) {
+	f := review.File{Reviews: []review.Record{
+		{ID: "old", At: "2026-12-14T10:00:00+09:00", Kind: review.KindReview, DecidedByBoss: true},
+		{ID: "new", At: "2026-12-14T02:30:00Z", Kind: review.KindReview, DecidedByBoss: true},
+	}}
+	if got := decidedList(f); got[0].ID != "new" {
+		t.Errorf("時刻の順でない: %s が先", got[0].ID)
+	}
+}
