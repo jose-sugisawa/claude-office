@@ -43,6 +43,7 @@ claude-office puts that scattered state into one office.
 | Decision box | Mochi, a rice-cake character standing below the wall, holds the questions the boss leaves for you (the more are waiting, the bigger and more restless it gets). Click Mochi, then click an option or press its number. Urgent ones come first, and the count goes down as you answer. Nothing to set up. The boss passes your answers on |
 | Balls | Who holds the next step of each task. A pixel ball at the right end of a name tag: red = you, navy = the session, dotted = waiting on someone outside; a brick wall next to it when it is stuck. The card shows three lines (task, how far, why it is stopped) with [済んだ] done, [あとで] later, [詰まった] stuck, and [コピー] copy. The whiteboard lists "your balls" under "your turn", including manual tasks that belong to no session. The boss places the balls and passes your marks on |
 | Ball page | [ボール N] at the bottom right opens a page with every ball in three columns: you, the session, outside. Each card shows how far it is toward the goal (80%, the steps, and the step name), why it is stopped, and the next step. A band at the top shows the whole: steps done over all steps. It opens over the office as `#balls`, and Back or Esc returns to the same place |
+| Trust levels | Each session climbs four levels as the boss's reviews pass: Apprentice → Crafter → Artisan → Master. The desk grows (a small desk with a laptop → your own desk with a plant → an L-shaped desk with two screens and a lamp → a booth with a window and bookshelf) and so does the character (a beginner's badge → headphones → a cardigan and glasses → a jacket with a gold pin). From Crafter up, the name tag shows the level. When a session goes up, a speech bubble says so once. No ranking. On the boss's card, [戻す] undoes a call the boss made for you |
 | Context | A usage gauge under each name tag (yellow at 60%, red at 80% with a "time to /compact" hint) |
 | Usage | On the top wall, usage of the 5-hour and weekly limits and time until reset |
 | Today | A "今日の日報" (daily report) board on the wall: total time sessions spent working today, number of prompts, and time per island. Island signs show "今日 2時間10分", and the card shows that session's time with a timeline of when it worked. Click the board for the full day by island and the busiest sessions |
@@ -118,6 +119,29 @@ claude -n blog@draft
 | `POST /api/balls/mark` | Set or clear a mark (`{"id","mark","note","by"}`; `mark` is `done`, `later`, `stuck`, or empty to clear. When the boss copies a "done" it heard in chat, it sets `by` to `chat`; the ball page sends `page`. `{"mark":"open"}` without an `id` records that the ball page was opened, once a day with a count) |
 | `POST /api/balls/relayed` | Mark as read by the boss (`{"marks":[{"id","at"}]}`, with the `at` of each mark as `GET` returned it; a mark changed on the screen after that is not marked read. A read mark can no longer be changed from the screen, and is cleared when the list is replaced) |
 
+**Trust levels**: the boss writes one line per review to `~/.claude/office/reviews.json`, and the office only reads it to show each session's level. The only thing the office writes there is a "revert" when you press [戻す]. With no reviews at all, no levels are shown and the desks look as before.
+
+| Level | Goes up when | The boss may decide for you |
+|---|---|---|
+| Apprentice (見習い) | Where everyone starts | Nothing (finishing touches also come to you through the boss) |
+| Crafter (職人) | 10+ reviews, 70%+ passed first time, 0 reverted | Finishing touches on something whose direction is already set, that can be undone, and that you would OK with 80%+ likelihood |
+| Artisan (親方) | 30+ reviews, 80%+, 0 reverted | The same, with 70%+ likelihood |
+| Master (名人) | 60+ reviews, 90%+, 0 reverted | The same, with 60%+ likelihood |
+
+- The count is every review the session has had. The percent and "reverted" look at the last 20 reviews (all of them if fewer).
+- "Passed first time" means the boss OK'd it without changes (`result: ok`). "Reverted" means you pressed [戻す] on something the boss decided for you. Each revert drops the session one level (never below Apprentice), and while that review is among the last 20 it does not go up again. Days without work never drop a level.
+- Levels are not stored. The office reads the records oldest first: after each review it checks the next level's conditions and goes up at most one level; each revert goes down one. The same records always give the same levels.
+- The right-hand column describes the boss's rule; the office does not decide anything. At every level, anything new (screens, designs, architecture, specs), money, publishing, sending outside, deploying, and deleting stay with you.
+- `role` is the session name as the office shows it on the card (such as `app@review`), compared without case. `boss` and `boss@…` have no level.
+- When a session goes up, its seat shows "app が親方になりました" once for 4 seconds (with a short sparkle, skipped with reduced motion). If it went up while the office was closed, it shows the next time you open it. Going down shows nothing.
+
+| Endpoint | |
+|---|---|
+| `GET /api/reviews` | Levels by session (`roles`: `level` 0–3, `reviews`, and in the last 20: `window`, `ok`, `reverted`, `clear_in` = reviews until a reverted one leaves), the level conditions (`steps`), and what the boss decided for you, newest first (`decided`, with `reverted`, `revert_id`, `relayed`) |
+| `POST /api/reviews` | Add or replace reviews (`[{"id","at","role","kind":"review","result","title","decided_by_boss","likelihood","basis","undo"}]`. `at` is RFC 3339, `result` is `ok` or `fix`. `decided_by_boss` needs a `title` and `result: ok`; `likelihood` (0–100), `basis`, and `undo` are kept only then) |
+| `POST /api/reviews/revert` | Undo a call the boss made (`{"ref"}`; from this screen's [戻す], once per review) |
+| `POST /api/reviews/relayed` | Mark reverts as passed on to the session (`{"ids":[revert_id]}`) |
+
 **Create islands**: use "＋ 島を作る" (create island) at the end of the island row, type the island name (lowercase letters, digits, `-`) into the blank in the start command, then choose the sign name and a color. Matching the color to your terminal tab color makes sessions easier to find. Right after creating it, type a role name into the notice that appears to copy the full start command, such as `claude -n app@review` (as many as you like, one after another). Click an island's sign to rename it, change its color, or delete it.
 
 **Getting back to a session**: click the character, copy its session name, and open the terminal tab with that name (a browser cannot jump straight to a specific terminal tab).
@@ -165,6 +189,7 @@ internal/
   boss/              recognizes the boss by name and reads instructions it sent
   decision/          reads, checks, and writes the decision box (decisions.json)
   ball/              reads, checks, and writes balls (balls.json), and counts them
+  review/            reads, checks, and writes the boss's reviews (reviews.json), and works out each session's level
   worklog/           today's report (time worked, counted from log timestamps)
   statusline/        the status line, and registering it in settings.json
   autostart/         launchd / systemd / Windows startup
