@@ -1905,7 +1905,7 @@ function fillBossDecided(m) {
     el('span', 'at', r).textContent = (isToday(d) ? '' : dateLabel(t) + ' ') + hhmm(t);
     const q = el('div', 'q', r);
     el('span', '', q).textContent = d.role + '：' + d.title;
-    el('small', '', q).textContent = 'ボス OK・見込み ' + d.likelihood + '%' + (d.basis ? '（' + d.basis + '）' : '');
+    el('small', '', q).textContent = 'ボス OK' + (d.likelihood ? '・見込み ' + d.likelihood + '%' : '') + (d.basis ? '（' + d.basis + '）' : '');
     if (gone) { el('span', 'pill', r).textContent = '戻した'; continue; }
     const b = el('button', 'rv', r);
     b.type = 'button';

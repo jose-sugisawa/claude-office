@@ -179,6 +179,7 @@ func TestPutRejects(t *testing.T) {
 		func(r *Record) { r.Role = "" },
 		func(r *Record) { r.At = "12/14 10:42" },
 		func(r *Record) { r.DecidedByBoss = true }, // title が無い
+		func(r *Record) { r.DecidedByBoss, r.Title = true, "x" }, // likelihood が無い
 		func(r *Record) { r.DecidedByBoss, r.Title, r.Result = true, "x", Fix },
 		func(r *Record) { r.Likelihood = 120 },
 	}
@@ -220,7 +221,7 @@ func TestReviewFixes(t *testing.T) {
 	s := newStore(t)
 	long := func(c string) Record {
 		id := c + "1234567890123456789012345678901234567890123456789012345678901234567890123456789"[:79]
-		return Record{ID: id, At: t0.Format(time.RFC3339), Role: "app", Result: OK, DecidedByBoss: true, Title: "t"}
+		return Record{ID: id, At: t0.Format(time.RFC3339), Role: "app", Result: OK, DecidedByBoss: true, Title: "t", Likelihood: 80}
 	}
 	a, b := long("a"), long("a")
 	b.ID = b.ID[:78] + "x"

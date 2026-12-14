@@ -259,6 +259,9 @@ func clean(r *Record) error {
 	if r.Likelihood < 0 || r.Likelihood > 100 {
 		return fmt.Errorf("%s：likelihood は 0〜100 です", r.ID)
 	}
+	if r.DecidedByBoss && r.Likelihood < 1 {
+		return fmt.Errorf("%s：ボスが代わりに決めたものには likelihood（1〜100）が要ります", r.ID)
+	}
 	if r.DecidedByBoss && r.Result != OK {
 		return fmt.Errorf("%s：ボスが代わりに決めたものは result: ok です（直しを返したものは決めていないため）", r.ID)
 	}

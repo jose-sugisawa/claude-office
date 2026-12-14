@@ -138,7 +138,7 @@ claude -n blog@draft
 | 道 | |
 |---|---|
 | `GET /api/reviews` | 係ごとの段（`roles`：`level` 0〜3・`reviews`、直近 20 件の `window`・`ok`・`reverted`、戻された件が抜けるまでの件数 `clear_in`）・段の条件（`steps`）・ボスが代わりに決めたもの（`decided`、新しい順。`reverted`・`revert_id`・`relayed` つき） |
-| `POST /api/reviews` | レビューを足す・置き換える（`[{"id","at","role","kind":"review","result","title","decided_by_boss","likelihood","basis","undo"}]`。`at` は RFC 3339、`result` は `ok` か `fix`。`decided_by_boss` には `title` と `result: ok` が要り、`likelihood`（0〜100）・`basis`・`undo` はそのときだけ残す。戻したレビューは置き換えられない） |
+| `POST /api/reviews` | レビューを足す・置き換える（`[{"id","at","role","kind":"review","result","title","decided_by_boss","likelihood","basis","undo"}]`。`at` は RFC 3339、`result` は `ok` か `fix`。`decided_by_boss` には `title`・`result: ok`・`likelihood`（1〜100）が要り、`likelihood`・`basis`・`undo` はそのときだけ残す。戻したレビューは置き換えられない） |
 | `POST /api/reviews/revert` | ボスが代わりに決めたことを戻す（`{"ref"}`。画面の［戻す］から。1件につき1回） |
 | `POST /api/reviews/relayed` | 戻したことを係に伝え終えた印（`{"ids":[revert_id]}`） |
 
