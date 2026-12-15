@@ -18,6 +18,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime/debug"
 	"strings"
@@ -125,17 +126,18 @@ func serve(args []string) error {
 // runUpdate は、最新のリリースを確かめ、新しければ自分の実行ファイルと入れ替えて、動いているオフィスを立ち上げ直す。
 func runUpdate() error {
 	cur := versionString()
-	if !update.IsRelease(cur) {
-		return fmt.Errorf("この claude-office（版 %s）はリリースの版ではないので、更新しません。clone したなら git pull してからビルドし直してください", cur)
-	}
 	exe, err := stableExecutable()
 	if err != nil {
 		return err
 	}
-	// 自動起動が別の場所の claude-office を起動しているなら、そちらを入れ替える（立ち上げ直すのはそちらなので）
+	// 自動起動が別の場所の claude-office を起動しているなら、そちらを入れ替える（立ち上げ直すのはそちらなので）。
+	// 比べる版も、そちらの版
 	if c, ok := autostart.ConfiguredExe(); ok && !samePath(c, exe) {
 		fmt.Printf("自動起動は %s を使っているので、そちらを更新します\n", c)
-		exe = c
+		exe, cur = c, versionOf(c)
+	}
+	if !update.IsRelease(cur) {
+		return fmt.Errorf("%s（版 %s）はリリースの版ではないので、更新しません。clone したなら git pull してからビルドし直してください", exe, cur)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
@@ -202,4 +204,16 @@ func samePath(a, b string) bool {
 		return a == b
 	}
 	return os.SameFile(sa, sb)
+}
+
+// versionOf は、ほかの claude-office の版を「claude-office version」で調べる（分からなければ ""）。
+func versionOf(exe string) string {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, exe, "version").Output()
+	if err != nil {
+		return ""
+	}
+	v, _ := strings.CutPrefix(strings.TrimSpace(string(out)), "claude-office ")
+	return v
 }

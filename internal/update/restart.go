@@ -47,10 +47,10 @@ func WindowsStartupScript() string {
 
 // RestartSelf は、入れ替えたあとの serve を立ち上げ直す。待ち受けを閉じてから呼ぶ。
 // launchd と systemd は、終わると新しい実行ファイルで立ち上げ直してくれるので、終わるだけ。
-// Windows は、同じ引数で新しい方を起動してから終わる。戻らない。
-func RestartSelf(exe string) {
+// Windows は、スタートアップのスクリプトで（窓を出さずに）新しい方を起動してから終わる。戻らない。
+func RestartSelf() {
 	if Supervisor() == "windows" {
-		exec.Command(exe, os.Args[1:]...).Start()
+		exec.Command("wscript", WindowsStartupScript()).Start()
 	}
 	os.Exit(0)
 }

@@ -39,7 +39,8 @@ if ((Get-Command go -ErrorAction SilentlyContinue) -and (Test-Path (Join-Path $H
   Push-Location $Here
   # リリースのタグの上なら、その版を入れる（新しい版の知らせと claude-office update はリリースの版でだけ動く）
   $ld = '-s -w'
-  $tag = (git describe --tags --exact-match 2>$null)
+  $tag = ''
+  if (Get-Command git -ErrorAction SilentlyContinue) { try { $tag = (git describe --tags --exact-match 2>$null) } catch { $tag = '' } }
   if ($tag -match '^v(\d+\.\d+\.\d+)$') { $ld += " -X main.version=$($Matches[1])" }
   try { go build -trimpath -ldflags $ld -o $Bin . ; if ($LASTEXITCODE) { throw 'go build に失敗しました' } } finally { Pop-Location }
 } else {

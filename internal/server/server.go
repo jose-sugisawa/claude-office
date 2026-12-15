@@ -106,7 +106,7 @@ func Run(cfg Config, stdout, stderr io.Writer) error {
 		if u.Restart == nil {
 			u.Restart = func() {
 				srv.Close()
-				update.RestartSelf(u.Exe)
+				update.RestartSelf()
 			}
 		}
 	}
