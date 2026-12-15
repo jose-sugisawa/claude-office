@@ -102,6 +102,11 @@ func (w *Watcher) WarpBlocked() bool {
 	return w != nil && runtime.GOOS == "darwin" && w.warp.Blocked()
 }
 
+// WarpReadable は、最後の読み直しで Warp のタブを読めたときに true。
+func (w *Watcher) WarpReadable() bool {
+	return w != nil && w.warp.Readable()
+}
+
 // Snapshot は、動いている人を名前の順に返す。
 func (w *Watcher) Snapshot() []Member {
 	out, pids := w.read()

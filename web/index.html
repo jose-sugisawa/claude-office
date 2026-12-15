@@ -3673,8 +3673,9 @@ async function loadWarp() {
   try {
     const r = await fetch('/api/warp', { cache: 'no-store' });
     if (!r.ok) return;
-    const blocked = (await r.json()).blocked === true;
-    if (!blocked) localStorage.removeItem(WRN_KEY);
+    const j = await r.json();
+    const blocked = j.blocked === true;
+    if (j.readable === true) localStorage.removeItem(WRN_KEY); // 読めたと分かったときだけ忘れる（立ち上げ直後の false では忘れない）
     const show = blocked && load(WRN_KEY, '') !== wrnDay();
     if (show && wrnBox.hidden) {
       wrnBox.innerHTML = '<div class="t"><span>Warp のタブを読めません</span></div><div class="s">macOS の許可が無いため、<span class="nw">名前で島を決めています</span></div><div class="s">確認が出たら「許可」を。出ないときは、<span class="nw">フルディスクアクセス</span>に <span class="nw">claude-office を足してください</span></div><button type="button" class="x" aria-label="閉じる">×</button>';

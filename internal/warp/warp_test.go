@@ -1,7 +1,6 @@
 package warp
 
 import (
-	"context"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -73,6 +72,7 @@ func fakeReader(t *testing.T) (*Reader, *int, *int, string) {
 	envCalls, queries := 0, 0
 	r := &Reader{uuids: map[int]string{}, now: time.Now, sync: true}
 	r.dbs = func() []string { return []string{db} }
+	r.perm = func(string) bool { return true } // 読めないときは許可が無いことにする（TestBlocked で分ける）
 	r.envOf = func(pids []int) map[int]string {
 		envCalls++
 		m := map[int]string{}
@@ -295,21 +295,23 @@ func TestBlocked(t *testing.T) {
 	for _, tc := range []struct {
 		name string
 		err  error
+		perm bool // 自分で開くと「許可が無い」で断られる
 		want bool
 	}{
-		{"permission", os.ErrPermission, true},
-		{"timeout", fmt.Errorf("%w: signal: killed", errAccess), true},
-		{"cannot open", fmt.Errorf("%w: unable to open database file", errAccess), true},
-		{"locked", errors.New("exit status 5: Error: database is locked"), false},
-		{"timeout ctx", context.DeadlineExceeded, false},
-		{"format", fmt.Errorf("%w: no such table: tabs", errFormat), false},
-		{"no sqlite3", &exec.Error{Name: "sqlite3", Err: exec.ErrNotFound}, false},
+		{"cannot open, no permission", errors.New("exit status 1: Error: unable to open database file"), true, true},
+		{"timeout, no permission", errors.New("signal: killed"), true, true},
+		{"cannot open, file readable", errors.New("exit status 1: Error: unable to open database file"), false, false},
+		{"timeout, file readable", errors.New("signal: killed"), false, false},
+		{"locked", errors.New("exit status 5: Error: database is locked"), false, false},
+		{"format", fmt.Errorf("%w: no such table: tabs", errFormat), true, false},
+		{"no sqlite3", &exec.Error{Name: "sqlite3", Err: exec.ErrNotFound}, true, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r, _, _, _ := fakeReader(t)
 			var logs []string
 			r.logf = func(f string, a ...any) { logs = append(logs, fmt.Sprintf(f, a...)) }
 			r.query = func(string) ([]paneRow, error) { return nil, tc.err }
+			r.perm = func(string) bool { return tc.perm }
 			r.Lookup([]int{1})
 			if got := r.Blocked(); got != tc.want {
 				t.Errorf("Blocked = %v, want %v", got, tc.want)
@@ -335,11 +337,17 @@ func TestBlockedRecovers(t *testing.T) {
 	if !r.Blocked() {
 		t.Fatal("want blocked")
 	}
+	if r.Readable() {
+		t.Error("want not readable while blocked")
+	}
 	// 許可されたら（ファイルが変わるか、時間がたって読み直すと）知らせを消す
 	r.query = good
 	r.now = func() time.Time { return time.Now().Add(retryAfter + time.Second) }
 	if got := r.Lookup([]int{1}); got[1].Tab == "" {
 		t.Errorf("want tabs after the permission is given, got %v", got)
+	}
+	if !r.Readable() {
+		t.Error("want readable after a successful read")
 	}
 	if r.Blocked() || len(logs) != 2 {
 		t.Errorf("Blocked %v, logs %q", r.Blocked(), logs)
@@ -373,14 +381,21 @@ func TestQueryFormatError(t *testing.T) {
 	if _, err := query(db); !errors.Is(err, errFormat) {
 		t.Errorf("err %v, want errFormat", err)
 	}
-	if _, err := query(filepath.Join(t.TempDir(), "nodir", "warp.sqlite")); !errors.Is(err, errAccess) {
-		t.Errorf("err %v, want errAccess", err)
-	}
-	// sqlite のファイルでないものは、許可の問題ではない
+	// sqlite のファイルでないものは、形の違いとは数えない（許可かどうかは permDenied で見る）
 	junk := filepath.Join(t.TempDir(), "warp.sqlite")
 	os.WriteFile(junk, []byte("not a database, just some text that is long enough to have a header"), 0o644)
-	if _, err := query(junk); err == nil || errors.Is(err, errAccess) || errors.Is(err, errFormat) {
+	if _, err := query(junk); err == nil || errors.Is(err, errFormat) {
 		t.Errorf("err %v, want another error", err)
+	}
+	if permDenied(junk) || permDenied(filepath.Join(t.TempDir(), "nofile")) {
+		t.Error("readable or missing file reported as no permission")
+	}
+	if os.Getuid() != 0 {
+		os.Chmod(junk, 0)
+		defer os.Chmod(junk, 0o644)
+		if !permDenied(junk) {
+			t.Error("want no permission for an unreadable file")
+		}
 	}
 }
 
