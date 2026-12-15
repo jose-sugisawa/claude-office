@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -390,7 +391,7 @@ func TestQueryFormatError(t *testing.T) {
 	if permDenied(junk) || permDenied(filepath.Join(t.TempDir(), "nofile")) {
 		t.Error("readable or missing file reported as no permission")
 	}
-	if os.Getuid() != 0 {
+	if os.Getuid() != 0 && runtime.GOOS != "windows" {
 		os.Chmod(junk, 0)
 		defer os.Chmod(junk, 0o644)
 		if !permDenied(junk) {
@@ -420,8 +421,8 @@ func TestBlockedHiddenFile(t *testing.T) {
 }
 
 func TestContainerShut(t *testing.T) {
-	if os.Getuid() == 0 {
-		t.Skip("root は読めてしまう")
+	if os.Getuid() == 0 || runtime.GOOS == "windows" {
+		t.Skip("root は読めてしまう・Windows は chmod で読めなくならない")
 	}
 	home := t.TempDir()
 	as := filepath.Join(home, "Library", "Group Containers", "ABC.dev.warp", "Library", "Application Support")
