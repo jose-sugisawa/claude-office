@@ -8,12 +8,14 @@ package autostart
 import (
 	"errors"
 	"fmt"
+	"html"
 	"io"
 	"net"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
@@ -80,6 +82,106 @@ func Uninstall(out io.Writer) error {
 		return fmt.Errorf("%s には対応していません", runtime.GOOS)
 	}
 	fmt.Fprintln(out, "自動起動をやめ、オフィスを止めました。")
+	return nil
+}
+
+// ConfiguredExe は、自動起動に登録した実行ファイルの場所を返す（登録が無い・読めなければ ok=false）。
+func ConfiguredExe() (string, bool) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", false
+	}
+	var path string
+	switch runtime.GOOS {
+	case "darwin":
+		path = filepath.Join(home, "Library", "LaunchAgents", launchdLabel+".plist")
+	case "linux":
+		path = filepath.Join(home, ".config", "systemd", "user", "claude-office.service")
+	case "windows":
+		if os.Getenv("APPDATA") == "" {
+			return "", false
+		}
+		path = windowsStartupScript()
+	default:
+		return "", false
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return "", false
+	}
+	return exeIn(runtime.GOOS, string(b))
+}
+
+var (
+	plistExeRe = regexp.MustCompile(`<key>ProgramArguments</key>\s*<array>\s*<string>([^<]*)</string>`)
+	vbsExeRe   = regexp.MustCompile(`Run """(.*?)"" serve`)
+)
+
+// exeIn は、Install が書いた登録の中身から実行ファイルの場所を読む。
+func exeIn(goos, body string) (string, bool) {
+	switch goos {
+	case "darwin":
+		if m := plistExeRe.FindStringSubmatch(body); m != nil {
+			return html.UnescapeString(m[1]), true
+		}
+	case "linux":
+		for _, line := range strings.Split(body, "\n") {
+			if rest, ok := strings.CutPrefix(line, "ExecStart="); ok {
+				q, err := strconv.QuotedPrefix(rest)
+				if err != nil {
+					return "", false
+				}
+				s, _ := strconv.Unquote(q)
+				return strings.NewReplacer("%%", "%", "$$", "$").Replace(s), true
+			}
+		}
+	case "windows":
+		if m := vbsExeRe.FindStringSubmatch(body); m != nil {
+			return strings.ReplaceAll(m[1], `""`, `"`), true
+		}
+	}
+	return "", false
+}
+
+// Restart は、自動起動で動いているオフィスを立ち上げ直す（claude-office update のあと）。
+// 自動起動が無ければ、手で立ち上げ直すよう知らせるだけ。
+func Restart(out io.Writer) error {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return err
+	}
+	switch runtime.GOOS {
+	case "darwin":
+		if _, err := os.Stat(filepath.Join(home, "Library", "LaunchAgents", launchdLabel+".plist")); err == nil {
+			if msg, err := exec.Command("launchctl", "kickstart", "-k", "gui/"+strconv.Itoa(os.Getuid())+"/"+launchdLabel).CombinedOutput(); err != nil {
+				return fmt.Errorf("launchctl kickstart に失敗しました: %s", strings.TrimSpace(string(msg)))
+			}
+			fmt.Fprintln(out, "オフィスを立ち上げ直しました。")
+			return nil
+		}
+	case "linux":
+		if _, err := os.Stat(filepath.Join(home, ".config", "systemd", "user", "claude-office.service")); err == nil {
+			if msg, err := exec.Command("systemctl", "--user", "restart", "claude-office").CombinedOutput(); err != nil {
+				return fmt.Errorf("systemctl --user restart に失敗しました: %s", strings.TrimSpace(string(msg)))
+			}
+			fmt.Fprintln(out, "オフィスを立ち上げ直しました。")
+			return nil
+		}
+	case "windows":
+		if p := windowsStartupScript(); os.Getenv("APPDATA") != "" {
+			if _, err := os.Stat(p); err == nil {
+				if exe, ok := ConfiguredExe(); ok {
+					killWindowsExe(exe)
+				}
+				if err := exec.Command("wscript", p).Start(); err != nil {
+					return err
+				}
+				fmt.Fprintln(out, "オフィスを立ち上げ直しました。")
+				return nil
+			}
+		}
+	}
+	fmt.Fprintln(out, "自動起動で動いていないので、動いている claude-office を止めて、もう一度起動してください。")
 	return nil
 }
 
@@ -160,6 +262,15 @@ WantedBy=default.target
 // killOtherWindows は、動いているほかの claude-office を止める（自分は止めない）。
 func killOtherWindows() {
 	exec.Command("taskkill", "/F", "/FI", "IMAGENAME eq claude-office.exe", "/FI", "PID ne "+strconv.Itoa(os.Getpid())).Run()
+}
+
+// killWindowsExe は、自動起動の exe（入れ替えたあとは .bak に名前が変わっている）で動いているオフィスだけを止める。
+// 手で別に動かしているオフィス（-demo など、ほかの場所の exe）は止めない。
+func killWindowsExe(exe string) {
+	q := func(s string) string { return "'" + strings.ReplaceAll(s, "'", "''") + "'" }
+	script := "Get-Process claude-office -ErrorAction SilentlyContinue | Where-Object { $_.Id -ne " + strconv.Itoa(os.Getpid()) +
+		" -and ($_.Path -eq " + q(exe) + " -or $_.Path -eq " + q(exe+".bak") + ") } | Stop-Process -Force"
+	exec.Command("powershell", "-NoProfile", "-NonInteractive", "-Command", script).Run()
 }
 
 // portFree は、自動起動の前にポートが空いているかを確かめる（ほかのプログラムが使っていれば、起動に失敗し続けるため）。

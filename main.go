@@ -13,18 +13,23 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"flag"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"runtime/debug"
 	"strings"
+	"time"
 
 	"github.com/jose-sugisawa/claude-office/internal/autostart"
 	"github.com/jose-sugisawa/claude-office/internal/claudehome"
 	"github.com/jose-sugisawa/claude-office/internal/server"
 	"github.com/jose-sugisawa/claude-office/internal/statusline"
+	"github.com/jose-sugisawa/claude-office/internal/update"
 )
 
 const usage = `claude-office — Claude Code のセッションをドット絵のオフィスで見る
@@ -35,6 +40,7 @@ const usage = `claude-office — Claude Code のセッションをドット絵�
   claude-office uninstall
   claude-office statusline install [-force]
   claude-office statusline uninstall
+  claude-office update
   claude-office version
 `
 
@@ -81,6 +87,8 @@ func run(args []string) error {
 		}
 		statusline.Run(os.Stdin, os.Stdout, claudehome.Office(claudehome.Dir()))
 		return nil
+	case "update":
+		return runUpdate()
 	case "version", "-v", "--version":
 		fmt.Println("claude-office", versionString())
 		return nil
@@ -105,7 +113,54 @@ func serve(args []string) error {
 	fs.BoolVar(&cfg.Demo, "demo", false, "見本のデータで動かす（Claude Code のセッションを読まない）")
 	fs.BoolVar(&cfg.AllowRemote, "allow-remote", false, "127.0.0.1・localhost 以外でも待ち受ける（パスワードは無いので、同じネットワークの誰でも会話の抜粋を見られます）")
 	fs.Parse(args)
+	cfg.Version = versionString()
+	if update.Enabled(cfg.Version) {
+		u := &server.Updates{Checker: &update.Checker{Current: cfg.Version, Source: update.GitHub()}}
+		if exe, err := stableExecutable(); err == nil {
+			u.Exe, u.CanSelf = exe, update.Supervisor() != ""
+			if runtime.GOOS == "windows" { // スタートアップのスクリプトがあるだけでは、この exe から立ち上がったとは限らない
+				c, ok := autostart.ConfiguredExe()
+				u.CanSelf = u.CanSelf && ok && samePath(c, exe)
+			}
+		}
+		cfg.Updates = u
+	}
 	return server.Run(cfg, os.Stdout, os.Stderr)
+}
+
+// runUpdate は、最新のリリースを確かめ、新しければ自分の実行ファイルと入れ替えて、動いているオフィスを立ち上げ直す。
+func runUpdate() error {
+	cur := versionString()
+	exe, err := stableExecutable()
+	if err != nil {
+		return err
+	}
+	// 自動起動が別の場所の claude-office を起動しているなら、そちらを入れ替える（立ち上げ直すのはそちらなので）。
+	// 比べる版も、そちらの版
+	if c, ok := autostart.ConfiguredExe(); ok && !samePath(c, exe) {
+		fmt.Printf("自動起動は %s を使っているので、そちらを更新します\n", c)
+		exe, cur = c, versionOf(c)
+	}
+	if !update.IsRelease(cur) {
+		return fmt.Errorf("%s（版 %s）はリリースの版ではないので、更新しません。clone したなら git pull してからビルドし直してください", exe, cur)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+	src := update.GitHub()
+	r, err := src.Latest(ctx, cur)
+	if err != nil {
+		return fmt.Errorf("最新の版を確かめられません: %w", err)
+	}
+	if !update.Newer(r.Version, cur) {
+		fmt.Printf("最新の版です（%s）\n", cur)
+		return nil
+	}
+	fmt.Printf("%s → %s に更新します（変わったこと: %s）\n", cur, r.Version, r.URL)
+	if err := update.Apply(ctx, src, r.Version, exe); err != nil {
+		return fmt.Errorf("更新できませんでした。前の版のままです: %w", err)
+	}
+	fmt.Printf("入れ替えました。前の版は %s.bak に残しています\n", exe)
+	return autostart.Restart(os.Stdout)
 }
 
 func installAutostart(args []string) error {
@@ -144,4 +199,26 @@ func stableExecutable() (string, error) {
 		return "", errors.New("go run から実行しています。先に go install か go build で実行ファイルを作り、その claude-office から実行してください")
 	}
 	return exe, nil
+}
+
+// samePath は、a と b が同じファイルかを返す（シンボリックリンクをたどる）。
+func samePath(a, b string) bool {
+	sa, err1 := os.Stat(a)
+	sb, err2 := os.Stat(b)
+	if err1 != nil || err2 != nil {
+		return a == b
+	}
+	return os.SameFile(sa, sb)
+}
+
+// versionOf は、ほかの claude-office の版を「claude-office version」で調べる（分からなければ ""）。
+func versionOf(exe string) string {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, exe, "version").Output()
+	if err != nil {
+		return ""
+	}
+	v, _ := strings.CutPrefix(strings.TrimSpace(string(out)), "claude-office ")
+	return v
 }

@@ -51,7 +51,9 @@ fi
 mkdir -p "$BIN_DIR"
 if command -v go >/dev/null 2>&1 && [ -f "$HERE/go.mod" ]; then
   say "1/4 ビルドしています（$(go version | awk '{print $3}')）"
-  (cd "$HERE" && go build -trimpath -ldflags "-s -w" -o "$BIN" .)
+  # リリースのタグの上なら、その版を入れる（新しい版の知らせと claude-office update はリリースの版でだけ動く）
+  ver=$(git -C "$HERE" describe --tags --exact-match 2>/dev/null | sed -n 's/^v\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)$/\1/p')
+  (cd "$HERE" && go build -trimpath -ldflags "-s -w${ver:+ -X main.version=$ver}" -o "$BIN" .)
 else
   os=$(uname -s | tr '[:upper:]' '[:lower:]')
   arch=$(uname -m)

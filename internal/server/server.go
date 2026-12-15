@@ -3,7 +3,9 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -20,21 +22,24 @@ import (
 	"github.com/jose-sugisawa/claude-office/internal/island"
 	"github.com/jose-sugisawa/claude-office/internal/review"
 	"github.com/jose-sugisawa/claude-office/internal/session"
+	"github.com/jose-sugisawa/claude-office/internal/update"
 	"github.com/jose-sugisawa/claude-office/internal/worklog"
 	"github.com/jose-sugisawa/claude-office/web"
 )
 
 // Config は serve のフラグで決まる設定。
 type Config struct {
-	Addr        string // 待ち受けるアドレス（手元だけで開く）
-	Home        string // Claude Code の設定ディレクトリ（~/.claude）
-	Islands     string // 島の一覧のファイル（無ければ見本を置く）
-	Decisions   string // 判断箱のファイル（無ければ空の箱）
-	Balls       string // ボールのファイル（無ければ空）
-	Reviews     string // ボスのレビューの記録（無ければ空。係の段を出さない）
-	Dev         string // 開発用：index.html をこのディレクトリから毎回読む
-	Demo        bool   // 見本のデータで動かす（Claude Code のセッションを読まない）
-	AllowRemote bool   // 127.0.0.1・localhost 以外でも待ち受ける
+	Addr        string   // 待ち受けるアドレス（手元だけで開く）
+	Home        string   // Claude Code の設定ディレクトリ（~/.claude）
+	Islands     string   // 島の一覧のファイル（無ければ見本を置く）
+	Decisions   string   // 判断箱のファイル（無ければ空の箱）
+	Balls       string   // ボールのファイル（無ければ空）
+	Reviews     string   // ボスのレビューの記録（無ければ空。係の段を出さない）
+	Dev         string   // 開発用：index.html をこのディレクトリから毎回読む
+	Demo        bool     // 見本のデータで動かす（Claude Code のセッションを読まない）
+	AllowRemote bool     // 127.0.0.1・localhost 以外でも待ち受ける
+	Version     string   // 今の版（画面の知らせと /api/version に出す）
+	Updates     *Updates // 新しい版の知らせと［更新する］（nil なら出さない）
 }
 
 // Run は cfg を確かめ、島の一覧を用意して、止められるまで待ち受ける。
@@ -93,8 +98,36 @@ func Run(cfg Config, stdout, stderr io.Writer) error {
 		fmt.Fprintf(stderr, "注意: %s で待ち受けます。パスワードは無いので、ここに届く人は誰でも会話の抜粋を見られます。\n", cfg.Addr)
 	}
 	fmt.Fprintf(stdout, "オフィスを開きました: http://%s （止めるときは Ctrl-C）\n", cfg.Addr)
-	srv := &http.Server{Handler: Handler(cfg, session.NewWatcher(cfg.Home)), ReadHeaderTimeout: 5 * time.Second}
-	return srv.Serve(ln)
+	srv := &http.Server{Handler: nil, ReadHeaderTimeout: 5 * time.Second}
+	if u := cfg.Updates; u != nil {
+		if u.Checker != nil && !cfg.Demo {
+			go u.Checker.Run(context.Background()) // 裏で確かめる。画面の返事は待たせない
+		}
+	}
+	restartFailed := make(chan struct{}, 1)
+	if u := cfg.Updates; u != nil && u.Restart == nil {
+		u.Restart = func() {
+			srv.Close()
+			if err := update.RestartSelf(); err != nil {
+				fmt.Fprintf(stderr, "立ち上げ直せませんでした。このまま動き続けます: %v\n", err)
+				restartFailed <- struct{}{}
+			}
+		}
+	}
+	h := Handler(cfg, session.NewWatcher(cfg.Home))
+	for {
+		srv.Handler = h
+		err = srv.Serve(ln)
+		if !errors.Is(err, http.ErrServerClosed) {
+			return err
+		}
+		// 立ち上げ直しの途中（RestartSelf がうまくいけば、ここで終わる）。新しい方を起動できなかったときだけ、待ち受け直す
+		<-restartFailed
+		if ln, err = net.Listen("tcp", cfg.Addr); err != nil {
+			return err
+		}
+		srv = &http.Server{ReadHeaderTimeout: 5 * time.Second}
+	}
 }
 
 // Handler は画面と API をまとめ、guard を前に置いたハンドラーを返す。
@@ -141,6 +174,7 @@ func Handler(cfg Config, w *session.Watcher) http.Handler {
 	})
 	handleDecisions(mux, cfg)
 	handleBalls(mux, cfg)
+	handleVersion(mux, cfg)
 	handleReviews(mux, cfg)
 	mux.HandleFunc("/api/crew", func(rw http.ResponseWriter, r *http.Request) {
 		if cfg.Demo {

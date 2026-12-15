@@ -76,6 +76,14 @@ What `install` does, in order (it asks only twice; pass `-y` / `-Yes` to answer 
 
 To remove: `./install.sh uninstall` (on Windows `.\install.ps1 -Uninstall`). Your island list and other data stay in `~/.claude/office/`; delete it if you no longer need it.
 
+**Updating**: when a new release is out, the office shows "a new version is available" with [更新する] (update) and [変わったこと] (what changed) to what changed. [更新する] downloads it, checks it against the release's `checksums.txt`, swaps it in (the old one is kept as `claude-office.bak`), and restarts the office. From a terminal, `claude-office update` does the same. Nothing is updated unless you ask.
+
+- To know a new version is out, the office asks GitHub for the latest release once at start and then once a day (only the version number is sent, in the User-Agent). Set `CLAUDE_OFFICE_NO_UPDATE_CHECK=1` to turn this off. Builds that are not a release (cloned and built with `go build`) never check.
+- [更新する] appears only when the office runs from autostart (`install`). Otherwise the screen shows `claude-office update` to run yourself, then restart the office.
+- `checksums.txt` protects against a broken or tampered download, not against a compromised release: it comes from the same place as the files.
+- Releases up to v0.4.0 do not have this. Run `./install.sh` once more to get it.
+- Built from a clone with Go: only a checkout of a release tag (for example `git checkout v0.5.0`) counts as a release; `install.sh` then builds it with that version. On `main` or any other commit, nothing is checked; update with `git pull && ./install.sh`.
+
 **Other ways to install**
 
 - With Go 1.23 or later: `go install github.com/jose-sugisawa/claude-office@latest`, then `claude-office install` and `claude-office statusline install`
@@ -141,6 +149,8 @@ claude -n blog@draft
 | `POST /api/reviews` | Add or replace reviews (`[{"id","at","role","kind":"review","result","title","decided_by_boss","likelihood","basis","undo"}]`. `at` is RFC 3339, `result` is `ok` or `fix`. `decided_by_boss` needs a `title`, `result: ok`, and a `likelihood` (1–100); `likelihood`, `basis`, and `undo` are kept only then. A review you have reverted can no longer be replaced) |
 | `POST /api/reviews/revert` | Undo a call the boss made (`{"ref"}`; from this screen's [戻す], once per review) |
 | `POST /api/reviews/relayed` | Mark reverts as passed on to the session (`{"ids":[revert_id]}`) |
+| `GET /api/version` | The running version (`current`), and when a newer release is out: `latest` (`version`, `url`), `can_update`, or the `command` to run yourself |
+| `POST /api/update` | Update to `latest` and restart (from this screen's [更新する]; only when `can_update`) |
 
 **Create islands**: use "＋ 島を作る" (create island) at the end of the island row, type the island name (lowercase letters, digits, `-`) into the blank in the start command, then choose the sign name and a color. Matching the color to your terminal tab color makes sessions easier to find. Right after creating it, type a role name into the notice that appears to copy the full start command, such as `claude -n app@review` (as many as you like, one after another). Click an island's sign to rename it, change its color, or delete it.
 
@@ -190,6 +200,7 @@ internal/
   decision/          reads, checks, and writes the decision box (decisions.json)
   ball/              reads, checks, and writes balls (balls.json), and counts them
   review/            reads, checks, and writes the boss's reviews (reviews.json), and works out each session's level
+  update/            checks for a new release, and downloads, checks, and swaps it in
   worklog/           today's report (time worked, counted from log timestamps)
   statusline/        the status line, and registering it in settings.json
   autostart/         launchd / systemd / Windows startup

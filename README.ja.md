@@ -74,6 +74,14 @@ cd claude-office
 
 外すとき：`./install.sh uninstall`（Windows は `.\install.ps1 -Uninstall`）。島の一覧などは `~/.claude/office/` に残すので、要らなければ消してください。
 
+**更新**：新しい版が出ると、画面に「新しい版があります」と［更新する］・［変わったこと］が出ます。［更新する］を押すと、新しい版をダウンロードし、リリースの `checksums.txt` と突き合わせてから入れ替え（前の版は `claude-office.bak` に残す）、オフィスを立ち上げ直します。ターミナルで `claude-office update` を打っても同じです。押さないかぎり、勝手には更新しません。
+
+- 新しい版が出たかを知るため、オフィスは起動したときと、そのあと1日1回、GitHub に最新のリリースを問い合わせます（送るのは User-Agent の版の番号だけ）。止めるなら `CLAUDE_OFFICE_NO_UPDATE_CHECK=1` を付けてください。リリースの版でないもの（clone して `go build` したもの）は問い合わせません。
+- ［更新する］が出るのは、自動起動（`install`）で動いているときだけです。そうでなければ、画面に自分で打つ `claude-office update` を出すので、打ったあとオフィスを立ち上げ直してください。
+- `checksums.txt` で防げるのは、ダウンロードの途中で壊れたり書き換えられたりしたものです。リリースそのものが乗っ取られた場合は、ファイルと同じ所から来るので防げません。
+- v0.4.0 までの版には、この仕組みがありません。`./install.sh` をもう一度実行してください。
+- clone して Go でビルドした場合、リリースの版として扱うのはリリースのタグ（例 `git checkout v0.5.0`）の上でビルドしたときだけです。そのとき `install.sh` はその版を付けてビルドします。`main` などほかのコミットでは確かめないので、`git pull && ./install.sh` で更新してください。
+
 **ほかの入れ方**
 
 - Go 1.23 以上があれば `go install github.com/jose-sugisawa/claude-office@latest` のあと、`claude-office install` と `claude-office statusline install`
@@ -141,6 +149,8 @@ claude -n blog@draft
 | `POST /api/reviews` | レビューを足す・置き換える（`[{"id","at","role","kind":"review","result","title","decided_by_boss","likelihood","basis","undo"}]`。`at` は RFC 3339、`result` は `ok` か `fix`。`decided_by_boss` には `title`・`result: ok`・`likelihood`（1〜100）が要り、`likelihood`・`basis`・`undo` はそのときだけ残す。戻したレビューは置き換えられない） |
 | `POST /api/reviews/revert` | ボスが代わりに決めたことを戻す（`{"ref"}`。画面の［戻す］から。1件につき1回） |
 | `POST /api/reviews/relayed` | 戻したことを係に伝え終えた印（`{"ids":[revert_id]}`） |
+| `GET /api/version` | 今の版（`current`）と、新しい版が出ていれば `latest`（`version`・`url`）・`can_update`、または自分で打つ `command` |
+| `POST /api/update` | `latest` に入れ替えて立ち上げ直す（画面の［更新する］から。`can_update` のときだけ） |
 
 **戻り方**：キャラを押して「セッション名をコピー」し、その名前のターミナルのタブを開きます（ブラウザから特定のタブへ直接は飛べません）。
 
@@ -188,6 +198,7 @@ internal/
   decision/          判断箱（decisions.json）を読む・確かめる・書く
   ball/              ボール（balls.json）を読む・確かめる・書く・計測
   review/            ボスのレビューの記録（reviews.json）を読む・確かめる・書く・係の段を決める
+  update/            新しい版が出たかを確かめ、取ってきて確かめ、入れ替える
   worklog/           今日の日報（会話ログの時刻から動いた時間を数える）
   statusline/        ステータスラインと、settings.json への登録
   autostart/         launchd・systemd・Windows のスタートアップ

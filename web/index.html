@@ -98,6 +98,35 @@ body{margin:0;background:var(--night);font-family:-apple-system,BlinkMacSystemFo
 #err{display:none;position:fixed;left:16px;right:16px;top:16px;padding:10px 14px;background:#C2410C;color:#fff;font-size:14px;z-index:40;border-radius:8px}
 #toast{position:fixed;left:50%;top:20px;transform:translateX(-50%);padding:10px 16px;background:var(--night2);color:#fff;border-radius:10px;font-size:14px;opacity:0;transition:opacity .2s;pointer-events:none;max-width:calc(100% - 32px);z-index:35}
 #toast.show{opacity:1}
+/* 新しい版の知らせ（design 案・12/15）。#made（島を作ったあとの知らせ）と同じ言葉で作る */
+#upd{position:fixed;left:16px;bottom:16px;z-index:24;width:328px;max-width:calc(100% - 32px);box-sizing:border-box;
+  display:flex;flex-direction:column;flex-wrap:nowrap;align-items:stretch;text-align:left;gap:10px;padding:12px 14px 14px;
+  background:var(--night2);color:#fff;border-radius:14px;box-shadow:0 6px 0 rgba(0,0,0,.3);font-size:14px;line-height:1.5}
+#upd[hidden]{display:none}
+#upd .t{display:flex;align-items:flex-start;gap:8px;font-size:14px;font-weight:700;padding-right:32px}
+#upd .t svg{flex:none;margin-top:3px;shape-rendering:crispEdges}
+#upd .t .v{white-space:nowrap}
+#upd .s{font-size:13px;color:#C9CEE3;margin-top:-6px}
+#upd .x{position:absolute;right:2px;top:0;width:44px;height:44px;border:0;background:none;color:#C9CEE3;font-size:20px;cursor:pointer}
+#upd .row{display:flex;align-items:center;gap:6px}
+#upd .go,#upd .sub{font:inherit;font-size:14px;font-weight:700;min-height:40px;padding:0 14px;border-radius:8px;cursor:pointer;
+  display:inline-flex;align-items:center;text-decoration:none;box-sizing:border-box}
+#upd .go{border:0;background:#FFD27A;color:var(--ink)}
+#upd .sub{border:0;background:none;color:#fff;font-weight:400;text-decoration:underline;text-underline-offset:3px;padding:0 10px}
+#upd .cmd{display:flex;align-items:center;gap:6px;min-height:44px;padding:0 4px 0 12px;background:var(--night);border-radius:10px;
+  font-family:ui-monospace,'SF Mono',Menlo,monospace;font-size:14px;color:#FFD27A;white-space:nowrap}
+#upd .cmd code{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;user-select:all}
+#upd .cmd button{font:inherit;font-family:inherit;font-size:13px;font-weight:700;min-height:36px;padding:0 10px;border:0;border-radius:8px;background:var(--night2);color:#fff;cursor:pointer;
+  font-family:-apple-system,BlinkMacSystemFont,'Hiragino Sans','Noto Sans JP',sans-serif}
+/* 更新中：左から右へ、コマ送りで進む帯（点滅ではない）。動きを減らす設定では止まる */
+#upd .bar{height:6px;border-radius:3px;background:var(--night);overflow:hidden}
+#upd .bar i{display:block;width:25%;height:100%;background:#FFD27A;animation:upd-run 1.6s steps(4,end) infinite}
+@keyframes upd-run{from{transform:translateX(0)}to{transform:translateX(400%)}}
+@media (prefers-reduced-motion:reduce){#upd .bar i{animation:none;width:100%;opacity:.5}}
+/* 失敗：文の色だけ変える（#made .s.err と同じ色）。赤い地にはしない */
+#upd.fail .t{color:#FFB4A8}
+/* スマホ：右下の拡大ボタンの上に、横いっぱい */
+@media (max-width:560px){#upd{left:12px;right:12px;bottom:76px;width:auto;max-width:none}}
 #card{display:none;position:fixed;left:50%;bottom:16px;transform:translateX(-50%);width:min(780px,calc(100% - 32px));box-sizing:border-box;background:var(--night);color:#F4F1E8;border:3px solid var(--night2);border-radius:16px;box-shadow:0 8px 0 rgba(0,0,0,.35);padding:16px 20px 18px;z-index:25;flex-direction:column;gap:8px}
 #card.open{display:flex}
 #card .meta{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--mute)}
@@ -737,6 +766,7 @@ body.bp-on{overflow:hidden}
 </section>
 <div id="stage"><div id="room"></div></div>
 <div id="toast" role="status" aria-live="polite"></div>
+<div id="upd" role="status" aria-live="polite" hidden></div>
 <div id="ghost" aria-hidden="true"><div class="fig"></div><div class="to"></div></div>
 <div id="move" hidden><div class="box" role="dialog" aria-modal="true" aria-labelledby="move-t">
   <div class="who"><span class="from"></span></div>
@@ -3550,6 +3580,86 @@ async function tick() {
     err.style.display = 'block';
   }
 }
+
+// 新しい版の知らせ。サーバーが GitHub に問い合わせた結果（/api/version）を読むだけ。［×］で閉じた版はもう出さない
+const UPD_KEY = 'co.upd.dismissed';
+const updBox = document.getElementById('upd');
+let updInfo = null, updState = 'idle'; // idle・busy・fail
+const UPD_ARROW = '<svg width="14" height="14" viewBox="0 0 7 7" aria-hidden="true"><path fill="#FFD27A" d="M3 0h1v1h1v1h1v1h1v1H5v3H2V4H0V3h1V2h1V1h1z"/></svg>';
+let updWant = '', copiedTimer = 0;
+function drawUpd() {
+  const v = updInfo && updInfo.latest;
+  if (!v || (updState === 'idle' && load(UPD_KEY, '') === v.version)) { updBox.hidden = true; return; }
+  const ver = `<span class="v">v${esc(updWant || v.version)}</span>`;
+  const notes = v.url ? `<a class="sub" href="${esc(v.url)}" target="_blank" rel="noopener">変わったこと</a>` : '';
+  const close = '<button type="button" class="x" data-u="x" aria-label="閉じる">×</button>';
+  let h;
+  if (updState === 'busy') h = `<div class="t" style="padding-right:0">${UPD_ARROW}<span>${ver} に更新しています…</span></div><div class="bar"><i></i></div><div class="s" style="margin-top:0">終わると、この画面を自動で読み直します</div>`;
+  else if (updState === 'fail') h = `<div class="t"><span>更新できませんでした。<br>前の版のままです</span></div><div class="row"><button type="button" class="go" data-u="go">もう一度</button>${notes}</div>${close}`;
+  else if (updInfo.can_update) h = `<div class="t">${UPD_ARROW}<span>新しい版 ${ver} があります</span></div><div class="row"><button type="button" class="go" data-u="go">更新する</button>${notes}</div>${close}`;
+  else h = `<div class="t">${UPD_ARROW}<span>新しい版 ${ver} があります</span></div><div class="s">ターミナルで、次の1行を実行してください</div><div class="cmd"><code>${esc(updInfo.command || 'claude-office update')}</code><button type="button" data-u="copy">コピー</button></div>${notes ? `<div class="row" style="margin:-4px 0 -6px -10px">${notes}</div>` : ''}${close}`;
+  updBox.classList.toggle('fail', updState === 'fail');
+  updBox.innerHTML = h;
+  updBox.hidden = false;
+}
+async function loadVersion() {
+  if (updState === 'busy') return;
+  try {
+    const r = await fetch('/api/version', { cache: 'no-store' });
+    if (r.ok) { updInfo = await r.json(); drawUpd(); }
+  } catch (e) {}
+}
+// 立ち上げ直したサーバーが、押す前と違う版で返事をしたら読み直す（3分で諦める）。
+// サーバーが入れる版は、画面が最後に読んだ版より新しいことがあるので、「変わったか」で見る
+async function waitRestart(before) {
+  const end = Date.now() + 180000;
+  while (Date.now() < end) {
+    await new Promise(res => setTimeout(res, 1500));
+    try {
+      const r = await fetch('/api/version', { cache: 'no-store' });
+      if (r.ok && (await r.json()).current !== before) { location.reload(); return; }
+    } catch (e) {}
+  }
+  updState = 'fail'; updWant = ''; drawUpd();
+}
+function copyText(t) {
+  if (navigator.clipboard && window.isSecureContext) return navigator.clipboard.writeText(t);
+  // -allow-remote で LAN から開くと clipboard が無いので、選んでコピーする
+  const ta = document.createElement('textarea'); ta.value = t; ta.style.position = 'fixed'; ta.style.opacity = '0';
+  document.body.appendChild(ta); ta.select();
+  const ok = document.execCommand('copy'); ta.remove();
+  return ok ? Promise.resolve() : Promise.reject(new Error('copy'));
+}
+updBox.addEventListener('click', async e => {
+  const b = e.target.closest('[data-u]');
+  if (!b) return;
+  const v = updInfo && updInfo.latest;
+  if (b.dataset.u === 'x') { if (v) save(UPD_KEY, v.version); updState = 'idle'; drawUpd(); return; }
+  if (b.dataset.u === 'copy') {
+    try {
+      await copyText(updInfo.command || 'claude-office update');
+      b.textContent = 'コピー済み';
+      clearTimeout(copiedTimer); copiedTimer = setTimeout(() => { if (b.isConnected) b.textContent = 'コピー'; }, 2000);
+    } catch (e) {}
+    return;
+  }
+  if (b.dataset.u !== 'go' || !v) return;
+  const before = updInfo.current;
+  updState = 'busy'; updWant = v.version; drawUpd();
+  try {
+    const r = await fetch('/api/update', { method: 'POST' });
+    if (r.ok) {
+      try { const j = await r.json(); if (j.version) { updWant = j.version; drawUpd(); } } catch (e) {}
+      waitRestart(before); return;
+    }
+    if (r.status === 409 && (await r.text()).includes('いま更新しています')) { waitRestart(before); return; }
+  } catch (e) {}
+  updState = 'fail'; updWant = ''; drawUpd();
+});
+document.addEventListener('visibilitychange', () => { if (!document.hidden) loadVersion(); });
+loadVersion();
+setTimeout(loadVersion, 15000); // サーバーと同時に開いたとき、裏の最初の確認が終わったころにもう1度
+setInterval(loadVersion, 30 * 60 * 1000);
 
 let resizeTimer = 0;
 window.addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(relayout, 150); });
