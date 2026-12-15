@@ -40,7 +40,7 @@ func handleVersion(mux *http.ServeMux, cfg Config) {
 		}
 		if r, ok := u.Checker.Newer(); ok {
 			v.Latest = &r
-			v.CanUpdate = u.Exe != "" && u.CanSelf
+			v.CanUpdate = u.Exe != "" && u.CanSelf && !cfg.AllowRemote
 			if !v.CanUpdate {
 				v.Command = "claude-office update"
 			}
@@ -51,8 +51,9 @@ func handleVersion(mux *http.ServeMux, cfg Config) {
 		writeJSON(rw, info())
 	})
 	mux.HandleFunc("/api/update", func(rw http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost || !sameOrigin(r, cfg.Addr) {
-			http.Error(rw, "このページからの POST だけ受け付けます", http.StatusForbidden)
+		// 入れ替えて立ち上げ直すので、画面のボタンからだけ（Origin の無い curl や、-allow-remote でほかの機械からは断る）
+		if r.Method != http.MethodPost || r.Header.Get("Origin") == "" || !sameOrigin(r, cfg.Addr) || cfg.AllowRemote {
+			http.Error(rw, "このページの［更新する］からだけ受け付けます", http.StatusForbidden)
 			return
 		}
 		v := info()

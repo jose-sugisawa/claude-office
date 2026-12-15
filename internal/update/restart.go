@@ -5,6 +5,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 )
 
 // LaunchdLabel は macOS の自動起動の名前（autostart と同じ）。
@@ -22,7 +23,8 @@ func Supervisor() string {
 			return "launchd"
 		}
 	case "linux":
-		if os.Getenv("INVOCATION_ID") != "" { // systemd が起動したサービス
+		// INVOCATION_ID は systemd から起動したターミナルのシェルにも残るので、自分の cgroup で見る
+		if b, err := os.ReadFile("/proc/self/cgroup"); err == nil && InSystemdUnit(string(b)) {
 			return "systemd"
 		}
 	case "windows":
@@ -51,4 +53,14 @@ func RestartSelf(exe string) {
 		exec.Command(exe, os.Args[1:]...).Start()
 	}
 	os.Exit(0)
+}
+
+// InSystemdUnit は、/proc/self/cgroup の中身から、自動起動の claude-office.service の中で動いているかを返す。
+func InSystemdUnit(cgroup string) bool {
+	for _, line := range strings.Split(cgroup, "\n") {
+		if strings.HasSuffix(strings.TrimSpace(line), "/claude-office.service") {
+			return true
+		}
+	}
+	return false
 }

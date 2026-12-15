@@ -8,12 +8,14 @@ package autostart
 import (
 	"errors"
 	"fmt"
+	"html"
 	"io"
 	"net"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
@@ -81,6 +83,64 @@ func Uninstall(out io.Writer) error {
 	}
 	fmt.Fprintln(out, "自動起動をやめ、オフィスを止めました。")
 	return nil
+}
+
+// ConfiguredExe は、自動起動に登録した実行ファイルの場所を返す（登録が無い・読めなければ ok=false）。
+func ConfiguredExe() (string, bool) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", false
+	}
+	var path string
+	switch runtime.GOOS {
+	case "darwin":
+		path = filepath.Join(home, "Library", "LaunchAgents", launchdLabel+".plist")
+	case "linux":
+		path = filepath.Join(home, ".config", "systemd", "user", "claude-office.service")
+	case "windows":
+		if os.Getenv("APPDATA") == "" {
+			return "", false
+		}
+		path = windowsStartupScript()
+	default:
+		return "", false
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return "", false
+	}
+	return exeIn(runtime.GOOS, string(b))
+}
+
+var (
+	plistExeRe = regexp.MustCompile(`<key>ProgramArguments</key>\s*<array>\s*<string>([^<]*)</string>`)
+	vbsExeRe   = regexp.MustCompile(`Run """(.*?)"" serve`)
+)
+
+// exeIn は、Install が書いた登録の中身から実行ファイルの場所を読む。
+func exeIn(goos, body string) (string, bool) {
+	switch goos {
+	case "darwin":
+		if m := plistExeRe.FindStringSubmatch(body); m != nil {
+			return html.UnescapeString(m[1]), true
+		}
+	case "linux":
+		for _, line := range strings.Split(body, "\n") {
+			if rest, ok := strings.CutPrefix(line, "ExecStart="); ok {
+				q, err := strconv.QuotedPrefix(rest)
+				if err != nil {
+					return "", false
+				}
+				s, _ := strconv.Unquote(q)
+				return strings.NewReplacer("%%", "%", "$$", "$").Replace(s), true
+			}
+		}
+	case "windows":
+		if m := vbsExeRe.FindStringSubmatch(body); m != nil {
+			return strings.ReplaceAll(m[1], `""`, `"`), true
+		}
+	}
+	return "", false
 }
 
 // Restart は、自動起動で動いているオフィスを立ち上げ直す（claude-office update のあと）。

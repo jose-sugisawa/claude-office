@@ -172,3 +172,12 @@ func TestApplyZip(t *testing.T) {
 		t.Errorf("%s", b)
 	}
 }
+
+func TestInSystemdUnit(t *testing.T) {
+	if !InSystemdUnit("0::/user.slice/user-1000.slice/user@1000.service/app.slice/claude-office.service\n") {
+		t.Error("自動起動の中なのに")
+	}
+	if InSystemdUnit("0::/user.slice/user-1000.slice/user@1000.service/app.slice/app-gnome-terminal.slice/vte-spawn-1.scope\n") {
+		t.Error("ターミナルの中なのに")
+	}
+}

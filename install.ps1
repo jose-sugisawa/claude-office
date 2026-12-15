@@ -37,7 +37,11 @@ New-Item -ItemType Directory -Force -Path $BinDir | Out-Null
 if ((Get-Command go -ErrorAction SilentlyContinue) -and (Test-Path (Join-Path $Here 'go.mod'))) {
   Say '1/4 ビルドしています'
   Push-Location $Here
-  try { go build -trimpath -ldflags '-s -w' -o $Bin . ; if ($LASTEXITCODE) { throw 'go build に失敗しました' } } finally { Pop-Location }
+  # リリースのタグの上なら、その版を入れる（新しい版の知らせと claude-office update はリリースの版でだけ動く）
+  $ld = '-s -w'
+  $tag = (git describe --tags --exact-match 2>$null)
+  if ($tag -match '^v(\d+\.\d+\.\d+)$') { $ld += " -X main.version=$($Matches[1])" }
+  try { go build -trimpath -ldflags $ld -o $Bin . ; if ($LASTEXITCODE) { throw 'go build に失敗しました' } } finally { Pop-Location }
 } else {
   $arch = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { 'arm64' } else { 'amd64' }
   $file = "claude-office_windows_$arch.zip"

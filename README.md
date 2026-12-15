@@ -82,6 +82,7 @@ To remove: `./install.sh uninstall` (on Windows `.\install.ps1 -Uninstall`). You
 - [更新する] appears only when the office runs from autostart (`install`). Otherwise the screen shows `claude-office update` to run yourself, then restart the office.
 - `checksums.txt` protects against a broken or tampered download, not against a compromised release: it comes from the same place as the files.
 - Releases up to v0.4.0 do not have this. Run `./install.sh` once more to get it.
+- Built from a clone with Go: only a checkout of a release tag (for example `git checkout v0.5.0`) counts as a release; `install.sh` then builds it with that version. On `main` or any other commit, nothing is checked; update with `git pull && ./install.sh`.
 
 **Other ways to install**
 

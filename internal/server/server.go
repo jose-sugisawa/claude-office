@@ -5,6 +5,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -110,7 +111,11 @@ func Run(cfg Config, stdout, stderr io.Writer) error {
 		}
 	}
 	srv.Handler = Handler(cfg, session.NewWatcher(cfg.Home))
-	return srv.Serve(ln)
+	err = srv.Serve(ln)
+	if errors.Is(err, http.ErrServerClosed) {
+		select {} // 立ち上げ直しの途中（RestartSelf が新しい方を起動して終わる）。エラーで先に終わらない
+	}
+	return err
 }
 
 // Handler は画面と API をまとめ、guard を前に置いたハンドラーを返す。

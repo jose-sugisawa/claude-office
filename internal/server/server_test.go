@@ -372,7 +372,9 @@ func TestVersionAPI(t *testing.T) {
 	}
 	post := func(origin string) int {
 		req := httptest.NewRequest("POST", "http://127.0.0.1:7777/api/update", nil)
-		req.Header.Set("Origin", origin)
+		if origin != "" {
+			req.Header.Set("Origin", origin)
+		}
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, req)
 		return rec.Code
@@ -421,6 +423,18 @@ func TestVersionAPI(t *testing.T) {
 	h = Handler(Config{Addr: "127.0.0.1:7777", Version: "0.4.0", Updates: &Updates{Checker: c, Exe: "/x"}}, session.NewWatcher(t.TempDir()))
 	if v := get(); v.CanUpdate || v.Command != "claude-office update" {
 		t.Errorf("%+v", v)
+	}
+	// Origin の無い POST（curl）と -allow-remote では、入れ替えない
+	h = Handler(Config{Addr: "127.0.0.1:7777", Version: "0.4.0", Updates: u2}, session.NewWatcher(t.TempDir()))
+	if code := post(""); code != http.StatusForbidden {
+		t.Errorf("Origin なし: %d", code)
+	}
+	h = Handler(Config{Addr: "127.0.0.1:7777", Version: "0.4.0", AllowRemote: true, Updates: u2}, session.NewWatcher(t.TempDir()))
+	if v := get(); v.CanUpdate || v.Command == "" {
+		t.Errorf("allow-remote: %+v", v)
+	}
+	if code := post("http://127.0.0.1:7777"); code != http.StatusForbidden {
+		t.Errorf("allow-remote: %d", code)
 	}
 	// 知らせを出さない設定では latest を返さない
 	h = Handler(Config{Addr: "127.0.0.1:7777", Version: "dev"}, session.NewWatcher(t.TempDir()))

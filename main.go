@@ -132,6 +132,11 @@ func runUpdate() error {
 	if err != nil {
 		return err
 	}
+	// 自動起動が別の場所の claude-office を起動しているなら、そちらを入れ替える（立ち上げ直すのはそちらなので）
+	if c, ok := autostart.ConfiguredExe(); ok && !samePath(c, exe) {
+		fmt.Printf("自動起動は %s を使っているので、そちらを更新します\n", c)
+		exe = c
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
 	src := update.GitHub()
@@ -187,4 +192,14 @@ func stableExecutable() (string, error) {
 		return "", errors.New("go run から実行しています。先に go install か go build で実行ファイルを作り、その claude-office から実行してください")
 	}
 	return exe, nil
+}
+
+// samePath は、a と b が同じファイルかを返す（シンボリックリンクをたどる）。
+func samePath(a, b string) bool {
+	sa, err1 := os.Stat(a)
+	sb, err2 := os.Stat(b)
+	if err1 != nil || err2 != nil {
+		return a == b
+	}
+	return os.SameFile(sa, sb)
 }
