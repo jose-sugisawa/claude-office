@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -504,5 +505,63 @@ func TestSearchDoesNotHang(t *testing.T) {
 	}
 	if !r.Blocked() || r.Readable() {
 		t.Errorf("Blocked %v Readable %v, want true false", r.Blocked(), r.Readable())
+	}
+}
+
+// 確かめが返らないあいだ、読み直しのたびに止まった goroutine が増えない
+func TestStuckChecksDoNotPileUp(t *testing.T) {
+	for _, where := range []string{"search", "perm", "shut"} {
+		t.Run(where, func(t *testing.T) {
+			r, _, _, _ := fakeReader(t)
+			r.sync = false
+			hang := make(chan struct{})
+			defer close(hang)
+			var calls atomic.Int32
+			stuck := func() { calls.Add(1); <-hang }
+			switch where {
+			case "search":
+				r.dbs = func() []string { stuck(); return nil }
+			case "perm":
+				r.query = func(string) ([]paneRow, error) { return nil, errors.New("signal: killed") }
+				r.perm = func(string) bool { stuck(); return false }
+				r.now = func() time.Time { return time.Now().Add(time.Hour * time.Duration(calls.Load()+1)) } // 毎回読み直す
+			case "shut":
+				r.shut = func() bool { stuck(); return false }
+			}
+			for i := 0; i < 4; i++ {
+				r.Lookup([]int{1})
+				deadline := time.Now().Add(3 * checkWait)
+				for time.Now().Before(deadline) {
+					r.pub.Lock()
+					busy := r.busy
+					r.pub.Unlock()
+					if !busy {
+						break
+					}
+					time.Sleep(10 * time.Millisecond)
+				}
+			}
+			if n := calls.Load(); n != 1 {
+				t.Errorf("started %d stuck checks, want 1", n)
+			}
+			if !r.Blocked() {
+				t.Error("want blocked while the check is stuck")
+			}
+		})
+	}
+}
+
+// 前に読めていれば、探すのが遅いだけ（スリープ明け・重いディスク）では知らせない
+func TestSlowSearchAfterReadIsNotBlocked(t *testing.T) {
+	r, _, _, _ := fakeReader(t)
+	r.Lookup([]int{1})
+	hang := make(chan struct{})
+	defer close(hang)
+	r.dbs = func() []string { <-hang; return nil }
+	if got := r.Lookup([]int{1}); got[1].Tab == "" {
+		t.Errorf("want the last tabs, got %v", got)
+	}
+	if r.Blocked() || !r.Readable() {
+		t.Errorf("Blocked %v Readable %v, want false true", r.Blocked(), r.Readable())
 	}
 }

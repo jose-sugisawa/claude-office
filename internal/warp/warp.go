@@ -23,6 +23,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -63,7 +64,9 @@ type Reader struct {
 	dbc   map[string]*dbCache // warp.sqlite のパス → 読み取り結果
 	panes map[string]Pane     // uuid（小文字の16進）→ タブ（全部のファイルをまとめたもの）
 	deny  bool                // 読み直しで分かった blocked（pub に写す）
-	ok    bool                // 読み直しで、読めたファイルがある（pub に写す）
+	// 探す・ファイルを開く・置き場所を開くの確かめ。前の回が返っていなければ新しく始めない（止まった goroutine を溜めない）
+	searchG, permG, shutG guard
+	ok                    bool // 読み直しで、読めたファイルがある（pub に写す）
 }
 
 // New は、ホームディレクトリの下の Warp を読む Reader を作る。
@@ -239,17 +242,20 @@ func (r *Reader) reload() {
 	// 待ちきれなければ許可が無いと数え、前に読めたタブはそのまま使う
 	type found struct{ paths, stamps []string }
 	ch := make(chan found, 1)
-	go func() {
+	if !r.searchG.do(func() {
 		p, s := stamps(r.dbs())
 		ch <- found{p, s}
-	}()
-	var f found
-	select {
-	case f = <-ch:
-	case <-time.After(checkWait):
+	}) {
+		// 前に読めたファイルがあれば、スリープ明けなどで遅いだけかもしれないので、前の判断のまま
+		for _, c := range r.dbc {
+			if c.panes != nil {
+				return
+			}
+		}
 		r.deny, r.ok = true, false
 		return
 	}
+	f := <-ch
 	paths, stamps := f.paths, f.stamps
 	if r.dbc == nil {
 		r.dbc = map[string]*dbCache{}
@@ -270,7 +276,7 @@ func (r *Reader) reload() {
 		if err != nil {
 			c.failedAt = r.now()
 			// 許可が無いかは、自分でファイルを開いて確かめる（sqlite3 の「開けない」「時間切れ」は、ほかのわけでも出るため）
-			c.denied = !errors.Is(err, errFormat) && !errors.Is(err, exec.ErrNotFound) && r.perm != nil && within(func() bool { return r.perm(path) })
+			c.denied = !errors.Is(err, errFormat) && !errors.Is(err, exec.ErrNotFound) && r.perm != nil && r.permG.check(func() bool { return r.perm(path) })
 			continue
 		}
 		c.failedAt = time.Time{}
@@ -297,7 +303,7 @@ func (r *Reader) reload() {
 	// 一度も読めていないファイルが開けないときだけ知らせる（前に読めていれば、その結果で座っている）
 	// Group Container を開けないのに、そこのファイルを1つも読めていなければ知らせる
 	// （前の置き場所に古い warp.sqlite が残っていて、それだけ読めるときも）
-	shut := r.shut != nil && within(r.shut)
+	shut := r.shut != nil && r.shutG.check(r.shut)
 	r.deny, r.ok = false, false
 	inGroup := false
 	for _, path := range paths {
@@ -401,16 +407,35 @@ const paneSQL = `select lower(hex(t.uuid)), b.window_id, n.tab_id,
 // 返らないのは macOS が許可を聞いているあいだなので、許可が無いと数える（読み直しを止めないように）
 const checkWait = time.Second
 
-// within は f を checkWait まで待つ。待ちきれなければ true（許可の確認中）。
-func within(f func() bool) bool {
-	ch := make(chan bool, 1)
-	go func() { ch <- f() }()
+// guard は、1つの確かめを同時に1つだけ走らせる。
+type guard struct{ running atomic.Bool }
+
+// do は f を始め、checkWait までに終われば true。前の回がまだ返っていない・待ちきれなかったときは false（f は始めないか、裏で続く）。
+func (g *guard) do(f func()) bool {
+	if !g.running.CompareAndSwap(false, true) {
+		return false
+	}
+	done := make(chan struct{})
+	go func() {
+		defer g.running.Store(false)
+		f()
+		close(done)
+	}()
 	select {
-	case v := <-ch:
-		return v
+	case <-done:
+		return true
 	case <-time.After(checkWait):
+		return false
+	}
+}
+
+// check は f の答えを返す。待ちきれなければ true（macOS が許可を聞いているあいだなので、許可が無いと数える）。
+func (g *guard) check(f func() bool) bool {
+	var v atomic.Bool
+	if !g.do(func() { v.Store(f()) }) {
 		return true
 	}
+	return v.Load()
 }
 
 // permDenied は、ファイルを開くと「許可が無い」で断られるときに true。

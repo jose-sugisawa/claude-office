@@ -3678,6 +3678,7 @@ setInterval(loadVersion, 30 * 60 * 1000);
 // ［×］で閉じたら、その日（この端末の日付）のあいだは出さない。読めるようになったら、閉じたことを忘れる
 const WRN_KEY = 'co.wrn.closed';
 const wrnBox = document.getElementById('wrn');
+let wrnInfo = {}, wrnOpen = false, wrnClosedOn = ''; // 閉じた日はこのページにも持つ（localStorage が使えないとき用）
 function wrnDay() { const d = new Date(); return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`; }
 async function loadWarp() {
   try {
@@ -3685,13 +3686,14 @@ async function loadWarp() {
     if (!r.ok) return;
     const j = await r.json();
     const blocked = j.blocked === true;
-    if (j.readable === true && !blocked) localStorage.removeItem(WRN_KEY); // 読めたと分かったときだけ忘れる（立ち上げ直後の false では忘れない）
-    const show = blocked && load(WRN_KEY, '') !== wrnDay();
+    // 読めたと分かったときだけ忘れる（立ち上げ直後の false では忘れない）。localStorage が使えなくても進める
+    if (j.readable === true && !blocked) { wrnClosedOn = ''; try { localStorage.removeItem(WRN_KEY); } catch (e) {} }
+    const show = blocked && wrnClosedOn !== wrnDay() && load(WRN_KEY, '') !== wrnDay();
     if (show && wrnBox.hidden) { wrnInfo = j; drawWrn(); }
     wrnBox.hidden = !show;
   } catch (e) {}
 }
-let wrnInfo = {}, wrnOpen = false;
+
 // 直し方：まず確認の「許可」（いちばん狭い許可）。出ないときだけフルディスクアクセス（広い許可）。
 // 画面の名前は macOS の日本語の表示どおり。場所は、今動いているこのプログラムの場所をサーバーから受け取る
 function drawWrn() {
@@ -3723,7 +3725,7 @@ function drawWrn() {
   wrnBox.innerHTML = h + '<button type="button" class="x" aria-label="閉じる">×</button>';
 }
 wrnBox.addEventListener('click', async e => {
-  if (e.target.closest('.x')) { save(WRN_KEY, wrnDay()); wrnBox.hidden = true; wrnOpen = false; return; }
+  if (e.target.closest('.x')) { wrnClosedOn = wrnDay(); save(WRN_KEY, wrnClosedOn); wrnBox.hidden = true; wrnOpen = false; return; }
   const b = e.target.closest('[data-w]');
   if (!b) return;
   const k = b.dataset.w;
