@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"hash/fnv"
+	"io/fs"
 	"log"
 	"os"
 	"os/exec"
@@ -40,6 +41,7 @@ type Reader struct {
 
 	// テストで差し替える
 	dbs   func() []string                      // warp.sqlite の候補
+	shut  func() bool                          // Warp の置き場所を開けない（macOS の許可が無いと、warp.sqlite が見えもしない）
 	envOf func(pids []int) map[int]string      // プロセス → WARP_TERMINAL_SESSION_UUID（Warp の外なら ""）
 	query func(path string) ([]paneRow, error) // warp.sqlite のペインの一覧
 
@@ -64,6 +66,7 @@ type Reader struct {
 func New(home string) *Reader {
 	r := &Reader{home: home, envOf: envOf, query: query, now: time.Now, logf: log.Printf, uuids: map[int]string{}}
 	r.dbs = r.candidates
+	r.shut = r.containerShut
 	return r
 }
 
@@ -75,7 +78,13 @@ const waitFor = 300 * time.Millisecond
 
 // Lookup は、Warp の中で動いているプロセスのタブを返す。分からないプロセスは入れない。
 func (r *Reader) Lookup(pids []int) map[int]Pane {
-	if r == nil || len(pids) == 0 {
+	if r == nil {
+		return nil
+	}
+	if len(pids) == 0 {
+		r.pub.Lock()
+		r.blocked = false // セッションが無ければ知らせない（Warp のセッションが全部閉じたときに消す）
+		r.pub.Unlock()
 		return nil
 	}
 	if r.sync {
@@ -225,7 +234,7 @@ func (r *Reader) reload() {
 		rows, err := r.query(path)
 		if err != nil {
 			c.failedAt = r.now()
-			c.denied = !errors.Is(err, errFormat) && !errors.Is(err, exec.ErrNotFound)
+			c.denied = errors.Is(err, errAccess) || errors.Is(err, fs.ErrPermission)
 			continue
 		}
 		c.failedAt = time.Time{}
@@ -250,7 +259,7 @@ func (r *Reader) reload() {
 		}
 	}
 	// 一度も読めていないファイルが開けないときだけ知らせる（前に読めていれば、その結果で座っている）
-	r.deny = false
+	r.deny = len(paths) == 0 && r.shut != nil && r.shut()
 	for _, path := range paths {
 		if c := r.dbc[path]; c.denied && c.panes == nil {
 			r.deny = true
@@ -262,6 +271,18 @@ func (r *Reader) reload() {
 			r.panes[u] = pn
 		}
 	}
+}
+
+// containerShut は、macOS で Warp の Group Container があるのに、中を開けないときに true。
+// （許可が無いと、中の warp.sqlite は探しても見つからず、sqlite3 も呼ばれないため、ここで見る）
+func (r *Reader) containerShut() bool {
+	dirs, _ := filepath.Glob(filepath.Join(r.home, "Library", "Group Containers", "*.dev.warp"))
+	for _, d := range dirs {
+		if _, err := os.ReadDir(filepath.Join(d, "Library", "Application Support")); errors.Is(err, fs.ErrPermission) {
+			return true
+		}
+	}
+	return false
 }
 
 // candidates は、warp.sqlite がありそうな場所（macOS・Linux。Stable と Preview）。
@@ -325,6 +346,10 @@ const paneSQL = `select lower(hex(t.uuid)), b.window_id, n.tab_id,
  from terminal_panes t join pane_nodes n on n.id = t.id join tabs b on b.id = n.tab_id
  join pane_leaves l on l.pane_node_id = t.id;`
 
+// errAccess は、warp.sqlite を開けなかったとき（macOS の許可が無い・許可の確認を待って時間切れ）。
+// 「使用中」「壊れている」など、ほかの失敗は入れない（許可の知らせを出さないため）。
+var errAccess = errors.New("warp.sqlite を開けません")
+
 // errFormat は、warp.sqlite は開けたが、中身が思っている形ではないとき（Warp の保存の形が変わった）。
 var errFormat = errors.New("warp.sqlite の形が思っているものと違います")
 
@@ -338,9 +363,19 @@ func query(path string) ([]paneRow, error) {
 	// 読むだけで開く。Warp が書いている途中なら少し待つ
 	out, err := exec.CommandContext(ctx, bin, "-readonly", "-batch", "-noheader", "-list", "-separator", "|", "-cmd", ".timeout 500", path, paneSQL).Output()
 	if err != nil {
+		if ctx.Err() != nil {
+			return nil, fmt.Errorf("%w: %v", errAccess, err) // 許可の確認のあいだ、開くのが止まる
+		}
 		var ee *exec.ExitError
-		if errors.As(err, &ee) && ctx.Err() == nil && (bytes.Contains(ee.Stderr, []byte("no such table")) || bytes.Contains(ee.Stderr, []byte("no such column"))) {
-			return nil, fmt.Errorf("%w: %s", errFormat, bytes.TrimSpace(ee.Stderr))
+		if errors.As(err, &ee) {
+			msg := bytes.TrimSpace(ee.Stderr)
+			switch {
+			case bytes.Contains(msg, []byte("no such table")) || bytes.Contains(msg, []byte("no such column")):
+				return nil, fmt.Errorf("%w: %s", errFormat, msg)
+			case bytes.Contains(msg, []byte("unable to open database")) || bytes.Contains(msg, []byte("authorization denied")) || bytes.Contains(msg, []byte("not permitted")):
+				return nil, fmt.Errorf("%w: %s", errAccess, msg)
+			}
+			return nil, fmt.Errorf("%v: %s", err, msg)
 		}
 		return nil, err
 	}

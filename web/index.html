@@ -105,6 +105,7 @@ body{margin:0;background:var(--night);font-family:-apple-system,BlinkMacSystemFo
   display:flex;flex-direction:column;flex-wrap:nowrap;align-items:stretch;text-align:left;gap:10px;padding:12px 14px 14px;
   background:var(--night2);color:#fff;border-radius:14px;box-shadow:0 6px 0 rgba(0,0,0,.3);font-size:14px;line-height:1.5}
 #upd[hidden],#wrn[hidden]{display:none}
+#wrn .nw{white-space:nowrap}
 #upd .t,#wrn .t{display:flex;align-items:flex-start;gap:8px;font-size:14px;font-weight:700;padding-right:32px}
 #upd .t svg{flex:none;margin-top:3px;shape-rendering:crispEdges}
 #upd .t .v{white-space:nowrap}
@@ -3664,22 +3665,24 @@ setTimeout(loadVersion, 15000); // サーバーと同時に開いたとき、裏
 setInterval(loadVersion, 30 * 60 * 1000);
 
 // Warp のタブを読めない知らせ（macOS の許可が無いと、同じタブの人を同じ島に座らせられない）。
-// ［×］で閉じても、開き直せばまた出る（直すまで名前で島を決めているため）
+// ［×］で閉じたら、その日（この端末の日付）のあいだは出さない。読めるようになったら、閉じたことを忘れる
+const WRN_KEY = 'co.wrn.closed';
 const wrnBox = document.getElementById('wrn');
-let wrnClosed = false;
+function wrnDay() { const d = new Date(); return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`; }
 async function loadWarp() {
   try {
     const r = await fetch('/api/warp', { cache: 'no-store' });
     if (!r.ok) return;
     const blocked = (await r.json()).blocked === true;
-    if (!blocked) wrnClosed = false;
-    if (blocked && !wrnClosed && wrnBox.hidden) {
-      wrnBox.innerHTML = '<div class="t"><span>Warp のタブを読めません</span></div><div class="s">macOS の許可が無いため、名前で島を決めています。確認が出たら「許可」を、出ないときはフルディスクアクセスに claude-office を足すと直ります</div><button type="button" class="x" aria-label="閉じる">×</button>';
+    if (!blocked) localStorage.removeItem(WRN_KEY);
+    const show = blocked && load(WRN_KEY, '') !== wrnDay();
+    if (show && wrnBox.hidden) {
+      wrnBox.innerHTML = '<div class="t"><span>Warp のタブを読めません</span></div><div class="s">macOS の許可が無いため、<span class="nw">名前で島を決めています</span></div><div class="s">確認が出たら「許可」を。出ないときは、<span class="nw">フルディスクアクセス</span>に <span class="nw">claude-office を足してください</span></div><button type="button" class="x" aria-label="閉じる">×</button>';
     }
-    wrnBox.hidden = !blocked || wrnClosed;
+    wrnBox.hidden = !show;
   } catch (e) {}
 }
-wrnBox.addEventListener('click', e => { if (e.target.closest('.x')) { wrnClosed = true; wrnBox.hidden = true; } });
+wrnBox.addEventListener('click', e => { if (e.target.closest('.x')) { save(WRN_KEY, wrnDay()); wrnBox.hidden = true; } });
 document.addEventListener('visibilitychange', () => { if (!document.hidden) loadWarp(); });
 loadWarp();
 setTimeout(loadWarp, 15000);

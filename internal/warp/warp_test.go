@@ -298,7 +298,10 @@ func TestBlocked(t *testing.T) {
 		want bool
 	}{
 		{"permission", os.ErrPermission, true},
-		{"timeout", context.DeadlineExceeded, true},
+		{"timeout", fmt.Errorf("%w: signal: killed", errAccess), true},
+		{"cannot open", fmt.Errorf("%w: unable to open database file", errAccess), true},
+		{"locked", errors.New("exit status 5: Error: database is locked"), false},
+		{"timeout ctx", context.DeadlineExceeded, false},
 		{"format", fmt.Errorf("%w: no such table: tabs", errFormat), false},
 		{"no sqlite3", &exec.Error{Name: "sqlite3", Err: exec.ErrNotFound}, false},
 	} {
@@ -370,7 +373,53 @@ func TestQueryFormatError(t *testing.T) {
 	if _, err := query(db); !errors.Is(err, errFormat) {
 		t.Errorf("err %v, want errFormat", err)
 	}
-	if _, err := query(filepath.Join(t.TempDir(), "nodir", "warp.sqlite")); err == nil || errors.Is(err, errFormat) {
-		t.Errorf("err %v, want an open error", err)
+	if _, err := query(filepath.Join(t.TempDir(), "nodir", "warp.sqlite")); !errors.Is(err, errAccess) {
+		t.Errorf("err %v, want errAccess", err)
+	}
+	// sqlite のファイルでないものは、許可の問題ではない
+	junk := filepath.Join(t.TempDir(), "warp.sqlite")
+	os.WriteFile(junk, []byte("not a database, just some text that is long enough to have a header"), 0o644)
+	if _, err := query(junk); err == nil || errors.Is(err, errAccess) || errors.Is(err, errFormat) {
+		t.Errorf("err %v, want another error", err)
+	}
+}
+
+// 許可が無いと warp.sqlite が見つかりもしない。Warp の置き場所を開けなければ知らせる。セッションが無くなれば消す
+func TestBlockedHiddenFile(t *testing.T) {
+	r, _, queries, _ := fakeReader(t)
+	r.dbs = func() []string { return nil }
+	r.shut = func() bool { return true }
+	r.Lookup([]int{1})
+	if !r.Blocked() || *queries != 0 {
+		t.Errorf("Blocked %v queries %d, want true 0", r.Blocked(), *queries)
+	}
+	r.Lookup(nil)
+	if r.Blocked() {
+		t.Error("want not blocked after every session closed")
+	}
+	r.shut = func() bool { return false }
+	r.Lookup([]int{1})
+	if r.Blocked() {
+		t.Error("want not blocked when Warp's folder is simply not there")
+	}
+}
+
+func TestContainerShut(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("root は読めてしまう")
+	}
+	home := t.TempDir()
+	as := filepath.Join(home, "Library", "Group Containers", "ABC.dev.warp", "Library", "Application Support")
+	if err := os.MkdirAll(as, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	r := New(home)
+	if r.containerShut() {
+		t.Error("readable folder reported as shut")
+	}
+	os.Chmod(as, 0)
+	defer os.Chmod(as, 0o755)
+	if !r.containerShut() {
+		t.Error("want shut when the folder can't be opened")
 	}
 }
