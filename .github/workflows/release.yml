@@ -1,8 +1,19 @@
 name: release
-# v から始まるタグを push すると、各 OS 用の実行ファイルを作ってリリースに載せる（install.sh・install.ps1 が Go の無い環境でここから取る）
+# 各 OS 用の実行ファイルを作ってリリースに載せる（install.sh・install.ps1・claude-office update がここから取る）。
+# 出し方は2つ:
+#   - v から始まるタグを push する
+#   - Actions の「release」→「Run workflow」で版（例 0.5.0）を入れる（スマホの GitHub アプリからも押せる）。
+#     main の最新にタグを付けて出す。もう出した版を入れると、その版のファイルを作り直して載せ直す。
+# リリースのページが先にあっても（GitHub の画面で作った時など）、ファイルを載せる。
 on:
   push:
     tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: '出す版（例 0.5.0）。もう出した版なら、その版のファイルを載せ直す'
+        required: true
+        type: string
 
 permissions: {}
 
@@ -10,29 +21,57 @@ jobs:
   release:
     runs-on: ubuntu-latest
     permissions:
-      contents: write # リリースを作る
+      contents: write # リリースとタグを作る
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
     steps:
+      - name: 版を決める
+        id: v
+        env:
+          INPUT: ${{ inputs.version }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+            [ "$GITHUB_REF" = refs/heads/main ] || { echo "::error::main から実行してください"; exit 1; }
+            v="${INPUT#v}"
+          else
+            v="${GITHUB_REF_NAME#v}"
+          fi
+          echo "$v" | grep -Eqx '[0-9]+\.[0-9]+\.[0-9]+' || { echo "::error::版の形が違います（0.5.0 の形で）: $v"; exit 1; }
+          if gh api "repos/$GH_REPO/git/ref/tags/v$v" >/dev/null 2>&1; then
+            ref="refs/tags/v$v"   # もうあるタグ：その版を作る
+          else
+            ref="$GITHUB_SHA"     # 新しい版：main の最新に付ける
+          fi
+          { echo "version=$v"; echo "tag=v$v"; echo "ref=$ref"; } >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ steps.v.outputs.ref }}
           persist-credentials: false
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version: stable
       - run: go test ./...
       - name: ビルド
+        env:
+          V: ${{ steps.v.outputs.version }}
         run: |
-          v="${GITHUB_REF_NAME#v}"
           mkdir -p dist
           for t in darwin/amd64 darwin/arm64 linux/amd64 linux/arm64 windows/amd64 windows/arm64; do
             os="${t%/*}"; arch="${t#*/}"; name="claude-office_${os}_${arch}"
             dir="build/$name"; mkdir -p "$dir"
             exe=claude-office; [ "$os" = windows ] && exe=claude-office.exe
-            CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath -ldflags "-s -w -X main.version=$v" -o "$dir/$exe" .
+            CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath -ldflags "-s -w -X main.version=$V" -o "$dir/$exe" .
             cp README.md README.ja.md LICENSE "$dir/"
             if [ "$os" = windows ]; then (cd "$dir" && zip -q "../../dist/$name.zip" *); else tar -czf "dist/$name.tar.gz" -C "$dir" .; fi
           done
           (cd dist && sha256sum * > checksums.txt)
-      - name: リリースを作る
+      - name: リリースを作る（あれば載せ直す）
         env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" dist/* --title "$GITHUB_REF_NAME" --generate-notes
+          TAG: ${{ steps.v.outputs.tag }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/* --clobber
+          else
+            gh release create "$TAG" dist/* --title "$TAG" --generate-notes --target "$(git rev-parse HEAD)"
+          fi

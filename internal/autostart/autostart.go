@@ -83,6 +83,46 @@ func Uninstall(out io.Writer) error {
 	return nil
 }
 
+// Restart は、自動起動で動いているオフィスを立ち上げ直す（claude-office update のあと）。
+// 自動起動が無ければ、手で立ち上げ直すよう知らせるだけ。
+func Restart(out io.Writer) error {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return err
+	}
+	switch runtime.GOOS {
+	case "darwin":
+		if _, err := os.Stat(filepath.Join(home, "Library", "LaunchAgents", launchdLabel+".plist")); err == nil {
+			if msg, err := exec.Command("launchctl", "kickstart", "-k", "gui/"+strconv.Itoa(os.Getuid())+"/"+launchdLabel).CombinedOutput(); err != nil {
+				return fmt.Errorf("launchctl kickstart に失敗しました: %s", strings.TrimSpace(string(msg)))
+			}
+			fmt.Fprintln(out, "オフィスを立ち上げ直しました。")
+			return nil
+		}
+	case "linux":
+		if _, err := os.Stat(filepath.Join(home, ".config", "systemd", "user", "claude-office.service")); err == nil {
+			if msg, err := exec.Command("systemctl", "--user", "restart", "claude-office").CombinedOutput(); err != nil {
+				return fmt.Errorf("systemctl --user restart に失敗しました: %s", strings.TrimSpace(string(msg)))
+			}
+			fmt.Fprintln(out, "オフィスを立ち上げ直しました。")
+			return nil
+		}
+	case "windows":
+		if p := windowsStartupScript(); os.Getenv("APPDATA") != "" {
+			if _, err := os.Stat(p); err == nil {
+				killOtherWindows()
+				if err := exec.Command("wscript", p).Start(); err != nil {
+					return err
+				}
+				fmt.Fprintln(out, "オフィスを立ち上げ直しました。")
+				return nil
+			}
+		}
+	}
+	fmt.Fprintln(out, "自動起動で動いていないので、動いている claude-office を止めて、もう一度起動してください。")
+	return nil
+}
+
 func xmlEscape(s string) string {
 	return strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;", `"`, "&quot;").Replace(s)
 }

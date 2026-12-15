@@ -1,7 +1,9 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -12,6 +14,8 @@ import (
 	"time"
 
 	"github.com/jose-sugisawa/claude-office/internal/review"
+	"github.com/jose-sugisawa/claude-office/internal/session"
+	"github.com/jose-sugisawa/claude-office/internal/update"
 )
 
 func TestSameOrigin(t *testing.T) {
@@ -344,5 +348,83 @@ func TestDecidedListTimeOrder(t *testing.T) {
 	}}
 	if got := decidedList(f); got[0].ID != "new" {
 		t.Errorf("時刻の順でない: %s が先", got[0].ID)
+	}
+}
+
+func TestVersionAPI(t *testing.T) {
+	gh := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`{"tag_name":"v0.5.0","html_url":"https://github.com/x/y/releases/tag/v0.5.0"}`))
+	}))
+	defer gh.Close()
+	c := &update.Checker{Current: "0.4.0", Source: update.Source{API: gh.URL, Client: gh.Client()}}
+	restarted := make(chan bool, 1)
+	var applied string
+	u := &Updates{Checker: c, Exe: "/x/claude-office", CanSelf: true, Restart: func() { restarted <- true },
+		apply: func(_ context.Context, v string) error { applied = v; return nil }}
+	cfg := Config{Addr: "127.0.0.1:7777", Version: "0.4.0", Updates: u}
+	h := Handler(cfg, session.NewWatcher(t.TempDir()))
+	get := func() versionInfo {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest("GET", "http://127.0.0.1:7777/api/version", nil))
+		var v versionInfo
+		json.Unmarshal(rec.Body.Bytes(), &v)
+		return v
+	}
+	post := func(origin string) int {
+		req := httptest.NewRequest("POST", "http://127.0.0.1:7777/api/update", nil)
+		req.Header.Set("Origin", origin)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec.Code
+	}
+	if v := get(); v.Current != "0.4.0" || v.Latest != nil {
+		t.Fatalf("確かめる前: %+v", v)
+	}
+	if code := post("http://127.0.0.1:7777"); code != http.StatusConflict {
+		t.Errorf("新しい版が無いのに更新した: %d", code)
+	}
+	c.CheckOnce(context.Background())
+	if v := get(); v.Latest == nil || v.Latest.Version != "0.5.0" || !v.CanUpdate || v.Command != "" {
+		t.Fatalf("%+v", v)
+	}
+	if code := post("http://evil.example"); code != http.StatusForbidden {
+		t.Errorf("ほかのサイトから: %d", code)
+	}
+	if code := post("http://127.0.0.1:7777"); code != http.StatusOK || applied != "0.5.0" {
+		t.Fatalf("%d %q", code, applied)
+	}
+	select {
+	case <-restarted:
+	case <-time.After(2 * time.Second):
+		t.Fatal("立ち上げ直さなかった")
+	}
+	if code := post("http://127.0.0.1:7777"); code != http.StatusConflict {
+		t.Errorf("2度目を受けた: %d", code)
+	}
+
+	// 失敗したら前の版のまま、立ち上げ直さない。もう一度押せる
+	u2 := &Updates{Checker: c, Exe: "/x", CanSelf: true, Restart: func() { restarted <- true },
+		apply: func(context.Context, string) error { return errors.New("checksum") }}
+	h = Handler(Config{Addr: "127.0.0.1:7777", Version: "0.4.0", Updates: u2}, session.NewWatcher(t.TempDir()))
+	for i := 0; i < 2; i++ {
+		if code := post("http://127.0.0.1:7777"); code != http.StatusBadGateway {
+			t.Errorf("失敗: %d", code)
+		}
+	}
+	select {
+	case <-restarted:
+		t.Error("失敗したのに立ち上げ直した")
+	case <-time.After(500 * time.Millisecond):
+	}
+
+	// 自動起動で動いていなければ、ボタンの代わりにコマンドを出す
+	h = Handler(Config{Addr: "127.0.0.1:7777", Version: "0.4.0", Updates: &Updates{Checker: c, Exe: "/x"}}, session.NewWatcher(t.TempDir()))
+	if v := get(); v.CanUpdate || v.Command != "claude-office update" {
+		t.Errorf("%+v", v)
+	}
+	// 知らせを出さない設定では latest を返さない
+	h = Handler(Config{Addr: "127.0.0.1:7777", Version: "dev"}, session.NewWatcher(t.TempDir()))
+	if v := get(); v.Latest != nil || v.Current != "dev" {
+		t.Errorf("%+v", v)
 	}
 }

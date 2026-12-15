@@ -13,6 +13,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"flag"
 	"fmt"
@@ -20,11 +21,13 @@ import (
 	"path/filepath"
 	"runtime/debug"
 	"strings"
+	"time"
 
 	"github.com/jose-sugisawa/claude-office/internal/autostart"
 	"github.com/jose-sugisawa/claude-office/internal/claudehome"
 	"github.com/jose-sugisawa/claude-office/internal/server"
 	"github.com/jose-sugisawa/claude-office/internal/statusline"
+	"github.com/jose-sugisawa/claude-office/internal/update"
 )
 
 const usage = `claude-office — Claude Code のセッションをドット絵のオフィスで見る
@@ -35,6 +38,7 @@ const usage = `claude-office — Claude Code のセッションをドット絵�
   claude-office uninstall
   claude-office statusline install [-force]
   claude-office statusline uninstall
+  claude-office update
   claude-office version
 `
 
@@ -81,6 +85,8 @@ func run(args []string) error {
 		}
 		statusline.Run(os.Stdin, os.Stdout, claudehome.Office(claudehome.Dir()))
 		return nil
+	case "update":
+		return runUpdate()
 	case "version", "-v", "--version":
 		fmt.Println("claude-office", versionString())
 		return nil
@@ -105,7 +111,44 @@ func serve(args []string) error {
 	fs.BoolVar(&cfg.Demo, "demo", false, "見本のデータで動かす（Claude Code のセッションを読まない）")
 	fs.BoolVar(&cfg.AllowRemote, "allow-remote", false, "127.0.0.1・localhost 以外でも待ち受ける（パスワードは無いので、同じネットワークの誰でも会話の抜粋を見られます）")
 	fs.Parse(args)
+	cfg.Version = versionString()
+	if update.Enabled(cfg.Version) {
+		u := &server.Updates{Checker: &update.Checker{Current: cfg.Version, Source: update.GitHub()}}
+		if exe, err := stableExecutable(); err == nil {
+			u.Exe, u.CanSelf = exe, update.Supervisor() != ""
+		}
+		cfg.Updates = u
+	}
 	return server.Run(cfg, os.Stdout, os.Stderr)
+}
+
+// runUpdate は、最新のリリースを確かめ、新しければ自分の実行ファイルと入れ替えて、動いているオフィスを立ち上げ直す。
+func runUpdate() error {
+	cur := versionString()
+	if !update.IsRelease(cur) {
+		return fmt.Errorf("この claude-office（版 %s）はリリースの版ではないので、更新しません。clone したなら git pull してからビルドし直してください", cur)
+	}
+	exe, err := stableExecutable()
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+	src := update.GitHub()
+	r, err := src.Latest(ctx, cur)
+	if err != nil {
+		return fmt.Errorf("最新の版を確かめられません: %w", err)
+	}
+	if !update.Newer(r.Version, cur) {
+		fmt.Printf("最新の版です（%s）\n", cur)
+		return nil
+	}
+	fmt.Printf("%s → %s に更新します（変わったこと: %s）\n", cur, r.Version, r.URL)
+	if err := update.Apply(ctx, src, r.Version, exe); err != nil {
+		return fmt.Errorf("更新できませんでした。前の版のままです: %w", err)
+	}
+	fmt.Printf("入れ替えました。前の版は %s.bak に残しています\n", exe)
+	return autostart.Restart(os.Stdout)
 }
 
 func installAutostart(args []string) error {
