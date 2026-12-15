@@ -84,7 +84,7 @@ func TestHandlerDemo(t *testing.T) {
 		h.ServeHTTP(rec, r)
 		return rec
 	}
-	for path, want := range map[string]string{"/": "Claude オフィス", "/api/crew": "app@review", "/api/islands": "ネットショップ", "/api/usage": "five_hour", "/api/today": "blog@draft"} {
+	for path, want := range map[string]string{"/": "Claude オフィス", "/api/crew": "app@review", "/api/islands": "ネットショップ", "/api/usage": "five_hour", "/api/today": "blog@draft", "/api/warp": `"blocked":false`} {
 		if rec := do("GET", path, ""); rec.Code != 200 || !strings.Contains(rec.Body.String(), want) {
 			t.Errorf("GET %s: %d に %q が無い", path, rec.Code, want)
 		}
@@ -440,5 +440,19 @@ func TestVersionAPI(t *testing.T) {
 	h = Handler(Config{Addr: "127.0.0.1:7777", Version: "dev"}, session.NewWatcher(t.TempDir()))
 	if v := get(); v.Latest != nil || v.Current != "dev" {
 		t.Errorf("%+v", v)
+	}
+}
+
+// Warp を使っていなければ、知らせは出ない
+func TestWarpNotBlocked(t *testing.T) {
+	cfg := Config{Addr: "127.0.0.1:7777", Islands: filepath.Join(t.TempDir(), "islands.json")}
+	os.WriteFile(cfg.Islands, demoIslands, 0o644)
+	h := Handler(cfg, session.NewWatcher(t.TempDir()))
+	r := httptest.NewRequest("GET", "/api/warp", nil)
+	r.Host = "127.0.0.1:7777"
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, r)
+	if rec.Code != 200 || strings.TrimSpace(rec.Body.String()) != `{"blocked":false,"readable":false}` {
+		t.Errorf("GET /api/warp: %d %s", rec.Code, rec.Body)
 	}
 }

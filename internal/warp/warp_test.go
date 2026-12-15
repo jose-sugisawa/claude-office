@@ -2,10 +2,14 @@ package warp
 
 import (
 	"encoding/hex"
+	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -70,6 +74,7 @@ func fakeReader(t *testing.T) (*Reader, *int, *int, string) {
 	envCalls, queries := 0, 0
 	r := &Reader{uuids: map[int]string{}, now: time.Now, sync: true}
 	r.dbs = func() []string { return []string{db} }
+	r.perm = func(string) bool { return true } // 読めないときは許可が無いことにする（TestBlocked で分ける）
 	r.envOf = func(pids []int) map[int]string {
 		envCalls++
 		m := map[int]string{}
@@ -285,4 +290,278 @@ func TestLookupDoesNotBlock(t *testing.T) {
 		time.Sleep(20 * time.Millisecond)
 	}
 	t.Fatal("the result never arrived")
+}
+
+// 一度も読めていない warp.sqlite を開けないときだけ Blocked。形が違う・sqlite3 が無いときは知らせない
+func TestBlocked(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		err  error
+		perm bool // 自分で開くと「許可が無い」で断られる
+		want bool
+	}{
+		{"cannot open, no permission", errors.New("exit status 1: Error: unable to open database file"), true, true},
+		{"timeout, no permission", errors.New("signal: killed"), true, true},
+		{"cannot open, file readable", errors.New("exit status 1: Error: unable to open database file"), false, false},
+		{"timeout, file readable", errors.New("signal: killed"), false, false},
+		{"locked", errors.New("exit status 5: Error: database is locked"), false, false},
+		{"format", fmt.Errorf("%w: no such table: tabs", errFormat), true, false},
+		{"no sqlite3", &exec.Error{Name: "sqlite3", Err: exec.ErrNotFound}, true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r, _, _, _ := fakeReader(t)
+			var logs []string
+			r.logf = func(f string, a ...any) { logs = append(logs, fmt.Sprintf(f, a...)) }
+			r.query = func(string) ([]paneRow, error) { return nil, tc.err }
+			r.perm = func(string) bool { return tc.perm }
+			r.Lookup([]int{1})
+			if got := r.Blocked(); got != tc.want {
+				t.Errorf("Blocked = %v, want %v", got, tc.want)
+			}
+			r.Lookup([]int{1})
+			if tc.want && len(logs) != 1 {
+				t.Errorf("logs %q, want one line", logs)
+			}
+			if !tc.want && len(logs) != 0 {
+				t.Errorf("logs %q, want none", logs)
+			}
+		})
+	}
+}
+
+func TestBlockedRecovers(t *testing.T) {
+	r, _, _, db := fakeReader(t)
+	var logs []string
+	r.logf = func(f string, a ...any) { logs = append(logs, fmt.Sprintf(f, a...)) }
+	good := r.query
+	r.query = func(string) ([]paneRow, error) { return nil, os.ErrPermission }
+	r.Lookup([]int{1})
+	if !r.Blocked() {
+		t.Fatal("want blocked")
+	}
+	if r.Readable() {
+		t.Error("want not readable while blocked")
+	}
+	// 許可されたら（ファイルが変わるか、時間がたって読み直すと）知らせを消す
+	r.query = good
+	r.now = func() time.Time { return time.Now().Add(retryAfter + time.Second) }
+	if got := r.Lookup([]int{1}); got[1].Tab == "" {
+		t.Errorf("want tabs after the permission is given, got %v", got)
+	}
+	if !r.Readable() {
+		t.Error("want readable after a successful read")
+	}
+	if r.Blocked() || len(logs) != 2 {
+		t.Errorf("Blocked %v, logs %q", r.Blocked(), logs)
+	}
+	// 前に読めていれば、あとで開けなくなっても前の結果で座れているので知らせない
+	r.query = func(string) ([]paneRow, error) { return nil, os.ErrPermission }
+	later := time.Now().Add(time.Hour)
+	os.Chtimes(db, later, later)
+	r.Lookup([]int{1})
+	if r.Blocked() {
+		t.Error("want not blocked while the last tabs are still used")
+	}
+	// Warp の外のセッションだけなら知らせない
+	r2, _, _, _ := fakeReader(t)
+	r2.query = func(string) ([]paneRow, error) { return nil, os.ErrPermission }
+	r2.Lookup([]int{3})
+	if r2.Blocked() {
+		t.Error("want not blocked without Warp sessions")
+	}
+}
+
+// 中身の形が違う warp.sqlite は errFormat（許可の知らせを出さない）
+func TestQueryFormatError(t *testing.T) {
+	if _, err := exec.LookPath("sqlite3"); err != nil {
+		t.Skip("sqlite3 がない")
+	}
+	db := filepath.Join(t.TempDir(), "warp.sqlite")
+	if out, err := exec.Command("sqlite3", db, "create table other (id integer);").CombinedOutput(); err != nil {
+		t.Fatalf("%v %s", err, out)
+	}
+	if _, err := query(db); !errors.Is(err, errFormat) {
+		t.Errorf("err %v, want errFormat", err)
+	}
+	// sqlite のファイルでないものは、形の違いとは数えない（許可かどうかは permDenied で見る）
+	junk := filepath.Join(t.TempDir(), "warp.sqlite")
+	os.WriteFile(junk, []byte("not a database, just some text that is long enough to have a header"), 0o644)
+	if _, err := query(junk); err == nil || errors.Is(err, errFormat) {
+		t.Errorf("err %v, want another error", err)
+	}
+	if permDenied(junk) || permDenied(filepath.Join(t.TempDir(), "nofile")) {
+		t.Error("readable or missing file reported as no permission")
+	}
+	if os.Getuid() != 0 && runtime.GOOS != "windows" {
+		os.Chmod(junk, 0)
+		defer os.Chmod(junk, 0o644)
+		if !permDenied(junk) {
+			t.Error("want no permission for an unreadable file")
+		}
+	}
+}
+
+// 許可が無いと warp.sqlite が見つかりもしない。Warp の置き場所を開けなければ知らせる。セッションが無くなれば消す
+func TestBlockedHiddenFile(t *testing.T) {
+	r, _, queries, _ := fakeReader(t)
+	r.dbs = func() []string { return nil }
+	r.shut = func() bool { return true }
+	r.Lookup([]int{1})
+	if !r.Blocked() || *queries != 0 {
+		t.Errorf("Blocked %v queries %d, want true 0", r.Blocked(), *queries)
+	}
+	r.Lookup(nil)
+	if r.Blocked() {
+		t.Error("want not blocked after every session closed")
+	}
+	r.shut = func() bool { return false }
+	r.Lookup([]int{1})
+	if r.Blocked() {
+		t.Error("want not blocked when Warp's folder is simply not there")
+	}
+}
+
+func TestContainerShut(t *testing.T) {
+	if os.Getuid() == 0 || runtime.GOOS == "windows" {
+		t.Skip("root は読めてしまう・Windows は chmod で読めなくならない")
+	}
+	home := t.TempDir()
+	as := filepath.Join(home, "Library", "Group Containers", "ABC.dev.warp", "Library", "Application Support")
+	if err := os.MkdirAll(as, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	r := New(home)
+	if r.containerShut() {
+		t.Error("readable folder reported as shut")
+	}
+	os.Chmod(as, 0)
+	defer os.Chmod(as, 0o755)
+	if !r.containerShut() {
+		t.Error("want shut when the folder can't be opened")
+	}
+}
+
+// 古い置き場所の warp.sqlite だけ読めても、Group Container を開けなければ知らせる。読めたとは言わない
+func TestBlockedOldFileReadable(t *testing.T) {
+	r, _, _, _ := fakeReader(t)
+	r.shut = func() bool { return true }
+	r.Lookup([]int{1})
+	if !r.Blocked() || r.Readable() {
+		t.Errorf("Blocked %v Readable %v, want true false", r.Blocked(), r.Readable())
+	}
+}
+
+// 許可の確かめが返らない（macOS が聞いている）ときは、待たずに許可が無いと数える
+func TestPermCheckDoesNotHang(t *testing.T) {
+	r, _, _, _ := fakeReader(t)
+	hang := make(chan struct{})
+	defer close(hang)
+	r.query = func(string) ([]paneRow, error) { return nil, errors.New("signal: killed") }
+	r.perm = func(string) bool { <-hang; return false }
+	begin := time.Now()
+	r.Lookup([]int{1})
+	if d := time.Since(begin); d > 3*checkWait {
+		t.Fatalf("took %v", d)
+	}
+	if !r.Blocked() {
+		t.Error("want blocked while macOS is asking")
+	}
+}
+
+// セッションが全部閉じたあとに終わった、前の読み直しの結果は使わない
+func TestStaleLookupAfterClose(t *testing.T) {
+	r, _, _, _ := fakeReader(t)
+	r.sync = false
+	release := make(chan struct{})
+	r.query = func(string) ([]paneRow, error) { <-release; return nil, os.ErrPermission }
+	r.Lookup([]int{1}) // 裏で読み直しが止まっている
+	r.Lookup(nil)      // 最後のセッションが閉じた
+	close(release)
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		r.pub.Lock()
+		busy := r.busy
+		r.pub.Unlock()
+		if !busy {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if r.Blocked() {
+		t.Error("want not blocked after every session closed")
+	}
+}
+
+// Warp の置き場所を探すところで止まっても（macOS が許可を聞いている）、待たずに許可が無いと数える
+func TestSearchDoesNotHang(t *testing.T) {
+	r, _, _, _ := fakeReader(t)
+	hang := make(chan struct{})
+	defer close(hang)
+	r.dbs = func() []string { <-hang; return nil }
+	begin := time.Now()
+	r.Lookup([]int{1})
+	if d := time.Since(begin); d > 3*checkWait {
+		t.Fatalf("took %v", d)
+	}
+	if !r.Blocked() || r.Readable() {
+		t.Errorf("Blocked %v Readable %v, want true false", r.Blocked(), r.Readable())
+	}
+}
+
+// 確かめが返らないあいだ、読み直しのたびに止まった goroutine が増えない
+func TestStuckChecksDoNotPileUp(t *testing.T) {
+	for _, where := range []string{"search", "perm", "shut"} {
+		t.Run(where, func(t *testing.T) {
+			r, _, _, _ := fakeReader(t)
+			r.sync = false
+			hang := make(chan struct{})
+			defer close(hang)
+			var calls atomic.Int32
+			stuck := func() { calls.Add(1); <-hang }
+			switch where {
+			case "search":
+				r.dbs = func() []string { stuck(); return nil }
+			case "perm":
+				r.query = func(string) ([]paneRow, error) { return nil, errors.New("signal: killed") }
+				r.perm = func(string) bool { stuck(); return false }
+				r.now = func() time.Time { return time.Now().Add(time.Hour * time.Duration(calls.Load()+1)) } // 毎回読み直す
+			case "shut":
+				r.shut = func() bool { stuck(); return false }
+			}
+			for i := 0; i < 4; i++ {
+				r.Lookup([]int{1})
+				deadline := time.Now().Add(3 * checkWait)
+				for time.Now().Before(deadline) {
+					r.pub.Lock()
+					busy := r.busy
+					r.pub.Unlock()
+					if !busy {
+						break
+					}
+					time.Sleep(10 * time.Millisecond)
+				}
+			}
+			if n := calls.Load(); n != 1 {
+				t.Errorf("started %d stuck checks, want 1", n)
+			}
+			if !r.Blocked() {
+				t.Error("want blocked while the check is stuck")
+			}
+		})
+	}
+}
+
+// 前に読めていれば、探すのが遅いだけ（スリープ明け・重いディスク）では知らせない
+func TestSlowSearchAfterReadIsNotBlocked(t *testing.T) {
+	r, _, _, _ := fakeReader(t)
+	r.Lookup([]int{1})
+	hang := make(chan struct{})
+	defer close(hang)
+	r.dbs = func() []string { <-hang; return nil }
+	if got := r.Lookup([]int{1}); got[1].Tab == "" {
+		t.Errorf("want the last tabs, got %v", got)
+	}
+	if r.Blocked() || !r.Readable() {
+		t.Errorf("Blocked %v Readable %v, want false true", r.Blocked(), r.Readable())
+	}
 }

@@ -7,10 +7,14 @@
 package warp
 
 import (
+	"bytes"
 	"context"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"hash/fnv"
+	"io/fs"
+	"log"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -19,6 +23,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -37,27 +42,39 @@ type Reader struct {
 
 	// テストで差し替える
 	dbs   func() []string                      // warp.sqlite の候補
+	shut  func() bool                          // Warp の置き場所を開けない（macOS の許可が無いと、warp.sqlite が見えもしない）
+	perm  func(path string) bool               // sqlite3 が読めなかったファイルを、許可が無くて開けないか
 	envOf func(pids []int) map[int]string      // プロセス → WARP_TERMINAL_SESSION_UUID（Warp の外なら ""）
 	query func(path string) ([]paneRow, error) // warp.sqlite のペインの一覧
 
 	now  func() time.Time
 	sync bool // テスト用：裏で読まず、その場で読む
+	logf func(format string, args ...any)
 
 	// pub は画面に返す結果。読み直しは裏で1つずつ（Warp のファイルや ps が待たせても、画面の読み込みは止めない）
-	pub  sync.Mutex
-	last map[int]Pane
-	busy bool
+	pub     sync.Mutex
+	last    map[int]Pane
+	busy    bool
+	blocked bool // Warp を使っているのに warp.sqlite を開けない（macOS の許可が無いなど）
+	read    bool // 今の読み直しで warp.sqlite を読めた（知らせを閉じたことを忘れてよい）
+	gen     int  // セッションが無くなるたびに進める（その前に始まった読み直しの結果は使わない）
 
 	mu    sync.Mutex // 読み直しの中身（uuids・dbc・panes）
 	uuids map[int]string
 	dbc   map[string]*dbCache // warp.sqlite のパス → 読み取り結果
 	panes map[string]Pane     // uuid（小文字の16進）→ タブ（全部のファイルをまとめたもの）
+	deny  bool                // 読み直しで分かった blocked（pub に写す）
+	// 探す・ファイルを開く・置き場所を開くの確かめ。前の回が返っていなければ新しく始めない（止まった goroutine を溜めない）
+	searchG, permG, shutG guard
+	ok                    bool // 読み直しで、読めたファイルがある（pub に写す）
 }
 
 // New は、ホームディレクトリの下の Warp を読む Reader を作る。
 func New(home string) *Reader {
-	r := &Reader{home: home, envOf: envOf, query: query, now: time.Now, uuids: map[int]string{}}
+	r := &Reader{home: home, envOf: envOf, query: query, now: time.Now, logf: log.Printf, uuids: map[int]string{}}
 	r.dbs = r.candidates
+	r.shut = r.containerShut
+	r.perm = permDenied
 	return r
 }
 
@@ -69,22 +86,37 @@ const waitFor = 300 * time.Millisecond
 
 // Lookup は、Warp の中で動いているプロセスのタブを返す。分からないプロセスは入れない。
 func (r *Reader) Lookup(pids []int) map[int]Pane {
-	if r == nil || len(pids) == 0 {
+	if r == nil {
+		return nil
+	}
+	if len(pids) == 0 {
+		r.pub.Lock()
+		r.blocked, r.read = false, false // セッションが無ければ知らせない（Warp のセッションが全部閉じたときに消す）
+		r.gen++
+		r.pub.Unlock()
 		return nil
 	}
 	if r.sync {
-		return r.lookup(pids)
+		res := r.lookup(pids)
+		r.pub.Lock()
+		r.publish(res)
+		r.pub.Unlock()
+		return res
 	}
 	r.pub.Lock()
 	start := !r.busy
 	r.busy = true
+	gen := r.gen
 	r.pub.Unlock()
 	if start {
 		done := make(chan struct{})
 		go func() {
 			res := r.lookup(pids)
 			r.pub.Lock()
-			r.last, r.busy = res, false
+			if r.gen == gen {
+				r.publish(res)
+			}
+			r.busy = false
 			r.pub.Unlock()
 			close(done)
 		}()
@@ -105,6 +137,44 @@ func (r *Reader) Lookup(pids []int) map[int]Pane {
 		}
 	}
 	return out
+}
+
+// publish は読み直しの結果を画面向けに写す。読めない・読めるようになったときは、ログに1行だけ書く（pub を持って呼ぶ）。
+func (r *Reader) publish(res map[int]Pane) {
+	r.last = res
+	r.mu.Lock()
+	deny, ok := r.deny, r.ok
+	r.mu.Unlock()
+	r.read = ok
+	if deny != r.blocked && r.logf != nil {
+		if deny {
+			r.logf("Warp のタブを読めません（macOS の「ほかのアプリのデータ」の許可が無いなど）。名前で島を決めます")
+		} else {
+			r.logf("Warp のタブを読めるようになりました")
+		}
+	}
+	r.blocked = deny
+}
+
+// Blocked は、Warp の中のセッションがあるのに warp.sqlite を開けず、タブで島を決められないときに true。
+// （中身の形が変わった・sqlite3 が無いときは false。許可で直るときだけ知らせるため）
+func (r *Reader) Blocked() bool {
+	if r == nil {
+		return false
+	}
+	r.pub.Lock()
+	defer r.pub.Unlock()
+	return r.blocked
+}
+
+// Readable は、最後の読み直しで warp.sqlite を読めたときに true（立ち上げたばかりで、まだ読んでいなければ false）。
+func (r *Reader) Readable() bool {
+	if r == nil {
+		return false
+	}
+	r.pub.Lock()
+	defer r.pub.Unlock()
+	return r.read
 }
 
 // lookup は、その場で ps と warp.sqlite を読んで引く。
@@ -139,6 +209,7 @@ func (r *Reader) lookup(pids []int) map[int]Pane {
 		}
 	}
 	if !anyWarp {
+		r.deny, r.ok = false, false
 		return nil
 	}
 	r.reload()
@@ -161,12 +232,31 @@ type dbCache struct {
 	stamp    string
 	panes    map[string]Pane
 	failedAt time.Time // 最後に読めなかった時刻（読めたらゼロ）
+	denied   bool      // 最後の読み取りで、ファイルを開けなかった（許可が無い・許可の確認で時間切れ）
 }
 
 // reload は、warp.sqlite（Stable と Preview の両方を開いていれば全部）のうち変わったものだけ読み直す。
 // 読めなかったファイルは前の結果を使い、ほかのファイルはそのまま読む。
 func (r *Reader) reload() {
-	paths, stamps := stamps(r.dbs())
+	// 探す・大きさを見るのも、macOS が許可を聞いているあいだは止まるので、待つのは checkWait まで。
+	// 待ちきれなければ許可が無いと数え、前に読めたタブはそのまま使う
+	type found struct{ paths, stamps []string }
+	ch := make(chan found, 1)
+	if !r.searchG.do(func() {
+		p, s := stamps(r.dbs())
+		ch <- found{p, s}
+	}) {
+		// 前に読めたファイルがあれば、スリープ明けなどで遅いだけかもしれないので、前の判断のまま
+		for _, c := range r.dbc {
+			if c.panes != nil {
+				return
+			}
+		}
+		r.deny, r.ok = true, false
+		return
+	}
+	f := <-ch
+	paths, stamps := f.paths, f.stamps
 	if r.dbc == nil {
 		r.dbc = map[string]*dbCache{}
 	}
@@ -185,9 +275,12 @@ func (r *Reader) reload() {
 		rows, err := r.query(path)
 		if err != nil {
 			c.failedAt = r.now()
+			// 許可が無いかは、自分でファイルを開いて確かめる（sqlite3 の「開けない」「時間切れ」は、ほかのわけでも出るため）
+			c.denied = !errors.Is(err, errFormat) && !errors.Is(err, exec.ErrNotFound) && r.perm != nil && r.permG.check(func() bool { return r.perm(path) })
 			continue
 		}
 		c.failedAt = time.Time{}
+		c.denied = false
 		c.panes = map[string]Pane{}
 		for _, row := range rows {
 			u := strings.ToLower(row.UUID)
@@ -207,12 +300,46 @@ func (r *Reader) reload() {
 			delete(r.dbc, path)
 		}
 	}
+	// 一度も読めていないファイルが開けないときだけ知らせる（前に読めていれば、その結果で座っている）
+	// Group Container を開けないのに、そこのファイルを1つも読めていなければ知らせる
+	// （前の置き場所に古い warp.sqlite が残っていて、それだけ読めるときも）
+	shut := r.shut != nil && r.shutG.check(r.shut)
+	r.deny, r.ok = false, false
+	inGroup := false
+	for _, path := range paths {
+		c := r.dbc[path]
+		if c.denied && c.panes == nil {
+			r.deny = true
+		}
+		if c.failedAt.IsZero() && c.panes != nil {
+			r.ok = true
+			if strings.Contains(path, string(filepath.Separator)+"Group Containers"+string(filepath.Separator)) {
+				inGroup = true
+			}
+		}
+	}
+	if shut && !inGroup {
+		r.deny = true
+	}
+	r.ok = r.ok && !r.deny // 読めないものが残っていれば「読めた」とは言わない（閉じた知らせを忘れない）
 	r.panes = map[string]Pane{}
 	for _, path := range paths {
 		for u, pn := range r.dbc[path].panes {
 			r.panes[u] = pn
 		}
 	}
+}
+
+// containerShut は、macOS で Warp の Group Container があるのに、中を開けないときに true。
+// （許可が無いと、中の warp.sqlite は探しても見つからず、sqlite3 も呼ばれないため、ここで見る）
+func (r *Reader) containerShut() bool {
+	dirs, _ := filepath.Glob(filepath.Join(r.home, "Library", "Group Containers", "*.dev.warp"))
+	for _, d := range dirs {
+		if _, err := os.ReadDir(filepath.Join(d, "Library", "Application Support")); errors.Is(err, fs.ErrPermission) {
+			return true
+		}
+	}
+	return false
 }
 
 // candidates は、warp.sqlite がありそうな場所（macOS・Linux。Stable と Preview）。
@@ -276,6 +403,54 @@ const paneSQL = `select lower(hex(t.uuid)), b.window_id, n.tab_id,
  from terminal_panes t join pane_nodes n on n.id = t.id join tabs b on b.id = n.tab_id
  join pane_leaves l on l.pane_node_id = t.id;`
 
+// checkWait は、許可の確かめ（ファイル・フォルダーを開く）を待つ長さ。ふつうはすぐ返る。
+// 返らないのは macOS が許可を聞いているあいだなので、許可が無いと数える（読み直しを止めないように）
+const checkWait = time.Second
+
+// guard は、1つの確かめを同時に1つだけ走らせる。
+type guard struct{ running atomic.Bool }
+
+// do は f を始め、checkWait までに終われば true。前の回がまだ返っていない・待ちきれなかったときは false（f は始めないか、裏で続く）。
+func (g *guard) do(f func()) bool {
+	if !g.running.CompareAndSwap(false, true) {
+		return false
+	}
+	done := make(chan struct{})
+	go func() {
+		defer g.running.Store(false)
+		f()
+		close(done)
+	}()
+	select {
+	case <-done:
+		return true
+	case <-time.After(checkWait):
+		return false
+	}
+}
+
+// check は f の答えを返す。待ちきれなければ true（macOS が許可を聞いているあいだなので、許可が無いと数える）。
+func (g *guard) check(f func() bool) bool {
+	var v atomic.Bool
+	if !g.do(func() { v.Store(f()) }) {
+		return true
+	}
+	return v.Load()
+}
+
+// permDenied は、ファイルを開くと「許可が無い」で断られるときに true。
+func permDenied(path string) bool {
+	f, err := os.Open(path)
+	if err != nil {
+		return errors.Is(err, fs.ErrPermission)
+	}
+	f.Close()
+	return false
+}
+
+// errFormat は、warp.sqlite は開けたが、中身が思っている形ではないとき（Warp の保存の形が変わった）。
+var errFormat = errors.New("warp.sqlite の形が思っているものと違います")
+
 func query(path string) ([]paneRow, error) {
 	bin, err := exec.LookPath("sqlite3")
 	if err != nil {
@@ -286,9 +461,21 @@ func query(path string) ([]paneRow, error) {
 	// 読むだけで開く。Warp が書いている途中なら少し待つ
 	out, err := exec.CommandContext(ctx, bin, "-readonly", "-batch", "-noheader", "-list", "-separator", "|", "-cmd", ".timeout 500", path, paneSQL).Output()
 	if err != nil {
+		var ee *exec.ExitError
+		if errors.As(err, &ee) && ctx.Err() == nil {
+			msg := bytes.TrimSpace(ee.Stderr)
+			if bytes.Contains(msg, []byte("no such table")) || bytes.Contains(msg, []byte("no such column")) {
+				return nil, fmt.Errorf("%w: %s", errFormat, msg)
+			}
+			return nil, fmt.Errorf("%v: %s", err, msg)
+		}
 		return nil, err
 	}
-	return parseRows(out)
+	rows, err := parseRows(out)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", errFormat, err)
+	}
+	return rows, nil
 }
 
 func parseRows(b []byte) ([]paneRow, error) {

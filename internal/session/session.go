@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -93,6 +94,17 @@ func userHome(root string) string {
 // NewWatcher は root（~/.claude）を読む Watcher を作る。
 func NewWatcher(root string) *Watcher {
 	return &Watcher{root: root, logs: map[string]logCache{}, warp: warp.New(userHome(root))}
+}
+
+// WarpBlocked は、Warp の中のセッションがあるのに、Warp のタブを読めない（macOS の許可が無いなど）ときに true。
+// 知らせの文は macOS の許可の直し方なので、macOS のときだけ。
+func (w *Watcher) WarpBlocked() bool {
+	return w != nil && runtime.GOOS == "darwin" && w.warp.Blocked()
+}
+
+// WarpReadable は、最後の読み直しで Warp のタブを読めたときに true。
+func (w *Watcher) WarpReadable() bool {
+	return w != nil && w.warp.Readable()
 }
 
 // Snapshot は、動いている人を名前の順に返す。
