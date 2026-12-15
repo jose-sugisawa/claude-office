@@ -177,9 +177,14 @@ func Handler(cfg Config, w *session.Watcher) http.Handler {
 	handleVersion(mux, cfg)
 	handleReviews(mux, cfg)
 	// Warp のタブを読めないか（画面で、許可の直し方を知らせる）
+	warpFix := warpFixInfo(cfg)
 	mux.HandleFunc("/api/warp", func(rw http.ResponseWriter, r *http.Request) {
 		// readable：読めたと分かったときだけ true（立ち上げ直後の false で、画面が閉じたことを忘れないように）
-		writeJSON(rw, map[string]bool{"blocked": !cfg.Demo && w.WarpBlocked(), "readable": !cfg.Demo && w.WarpReadable()})
+		v := warpStatus{Blocked: !cfg.Demo && w.WarpBlocked(), Readable: !cfg.Demo && w.WarpReadable()}
+		if v.Blocked {
+			v.Exe, v.Restart = warpFix.Exe, warpFix.Restart
+		}
+		writeJSON(rw, v)
 	})
 	mux.HandleFunc("/api/crew", func(rw http.ResponseWriter, r *http.Request) {
 		if cfg.Demo {

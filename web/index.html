@@ -115,11 +115,17 @@ body{margin:0;background:var(--night);font-family:-apple-system,BlinkMacSystemFo
 #upd .go,#upd .sub{font:inherit;font-size:14px;font-weight:700;min-height:40px;padding:0 14px;border-radius:8px;cursor:pointer;
   display:inline-flex;align-items:center;text-decoration:none;box-sizing:border-box}
 #upd .go{border:0;background:#FFD27A;color:var(--ink)}
+#wrn button.sub{font:inherit;font-size:13px;color:#fff;background:none;border:0;padding:0;margin-left:4px;cursor:pointer;text-decoration:underline;text-underline-offset:3px}
+#wrn ol{margin:0;padding:0 0 0 1.3em;font-size:13px;color:#C9CEE3;display:flex;flex-direction:column;gap:6px}
+#wrn ol b{color:#fff;font-weight:700}
+#wrn .steps{display:flex;flex-direction:column;gap:8px;max-height:min(52vh,420px);overflow:auto}
 #upd .sub{border:0;background:none;color:#fff;font-weight:400;text-decoration:underline;text-underline-offset:3px;padding:0 10px}
-#upd .cmd{display:flex;align-items:center;gap:6px;min-height:44px;padding:0 4px 0 12px;background:var(--night);border-radius:10px;
+#upd .cmd,#wrn .cmd{display:flex;align-items:center;gap:6px;min-height:44px;padding:0 4px 0 12px;background:var(--night);border-radius:10px;
   font-family:ui-monospace,'SF Mono',Menlo,monospace;font-size:14px;color:#FFD27A;white-space:nowrap}
-#upd .cmd code{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;user-select:all}
-#upd .cmd button{font:inherit;font-family:inherit;font-size:13px;font-weight:700;min-height:36px;padding:0 10px;border:0;border-radius:8px;background:var(--night2);color:#fff;cursor:pointer;
+#wrn .cmd{min-height:40px;font-size:12px;margin-top:4px;white-space:normal;padding-top:6px;padding-bottom:6px}
+#wrn .cmd code{overflow:visible;word-break:break-all}
+#upd .cmd code,#wrn .cmd code{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;user-select:all}
+#upd .cmd button,#wrn .cmd button{font:inherit;font-family:inherit;font-size:13px;font-weight:700;min-height:36px;padding:0 10px;border:0;border-radius:8px;background:var(--night2);color:#fff;cursor:pointer;
   font-family:-apple-system,BlinkMacSystemFont,'Hiragino Sans','Noto Sans JP',sans-serif}
 /* 更新中：左から右へ、コマ送りで進む帯（点滅ではない）。動きを減らす設定では止まる */
 #upd .bar{height:6px;border-radius:3px;background:var(--night);overflow:hidden}
@@ -3677,13 +3683,45 @@ async function loadWarp() {
     const blocked = j.blocked === true;
     if (j.readable === true && !blocked) localStorage.removeItem(WRN_KEY); // 読めたと分かったときだけ忘れる（立ち上げ直後の false では忘れない）
     const show = blocked && load(WRN_KEY, '') !== wrnDay();
-    if (show && wrnBox.hidden) {
-      wrnBox.innerHTML = '<div class="t"><span>Warp のタブを読めません</span></div><div class="s">macOS の許可が無いため、<span class="nw">名前で島を決めています</span></div><div class="s">確認が出たら「許可」を。出ないときは、<span class="nw">フルディスクアクセス</span>に <span class="nw">claude-office を足してください</span></div><button type="button" class="x" aria-label="閉じる">×</button>';
-    }
+    if (show && wrnBox.hidden) { wrnInfo = j; drawWrn(); }
     wrnBox.hidden = !show;
   } catch (e) {}
 }
-wrnBox.addEventListener('click', e => { if (e.target.closest('.x')) { save(WRN_KEY, wrnDay()); wrnBox.hidden = true; } });
+let wrnInfo = {}, wrnOpen = false;
+// 直し方：まず確認の「許可」（いちばん狭い許可）。出ないときだけフルディスクアクセス（広い許可）。
+// 画面の名前は macOS の日本語の表示どおり。場所は、今動いているこのプログラムの場所をサーバーから受け取る
+function drawWrn() {
+  const cmd = (t, k) => `<div class="cmd"><code>${esc(t)}</code><button type="button" data-w="${k}">コピー</button></div>`;
+  let h = '<div class="t"><span>Warp のタブを読めません</span></div><div class="s"><span class="nw">macOS の許可が無いため、</span><span class="nw">名前で島を決めています</span></div>';
+  if (!wrnOpen) {
+    h += '<div class="s">確認が出たら「許可」を押してください。<button type="button" class="sub" data-w="open" aria-expanded="false">手順を見る</button></div>';
+  } else {
+    const exe = wrnInfo.exe ? cmd(wrnInfo.exe, 'exe') : '<div>claude-office を入れた場所（<code>which claude-office</code> で分かります）</div>';
+    const restart = wrnInfo.restart ? cmd(wrnInfo.restart, 'restart') : '<div>動かしているターミナルで Ctrl-C で止め、もう一度開きます</div>';
+    h += `<div class="steps" role="region" aria-label="許可の手順"><ol>
+<li>Mac の画面に、claude-office が<b>ほかのアプリのデータ</b>へのアクセスを求める確認が出ていれば、<b>「許可」</b>を押します。これだけで直ります</li>
+<li>確認が出ないときだけ：<b>システム設定</b> → <b>プライバシーとセキュリティ</b> → <b>フルディスクアクセス</b> を開きます（広い許可なので、1 で直らないときだけ）</li>
+<li>一覧の下の<b>「＋」</b>を押し、パスワードか Touch ID を入れます</li>
+<li><b>⌘⇧G</b> を押して次の場所を貼り、<b>「開く」</b>を押します${exe}</li>
+<li>一覧に出た <b>claude-office をオン</b>にします</li>
+<li>claude-office を立ち上げ直します（終了するまで効きません）${restart}</li>
+<li>1分ほどで、同じタブの人が同じ島に座ります</li>
+</ol><div class="s" style="margin-top:0"><button type="button" class="sub" data-w="close" aria-expanded="true" style="margin-left:0">手順を閉じる</button></div></div>`;
+  }
+  wrnBox.innerHTML = h + '<button type="button" class="x" aria-label="閉じる">×</button>';
+}
+wrnBox.addEventListener('click', async e => {
+  if (e.target.closest('.x')) { save(WRN_KEY, wrnDay()); wrnBox.hidden = true; wrnOpen = false; return; }
+  const b = e.target.closest('[data-w]');
+  if (!b) return;
+  const k = b.dataset.w;
+  if (k === 'open' || k === 'close') { wrnOpen = k === 'open'; drawWrn(); return; }
+  try {
+    await copyText(k === 'exe' ? wrnInfo.exe : wrnInfo.restart);
+    b.textContent = 'コピー済み';
+    setTimeout(() => { if (b.isConnected) b.textContent = 'コピー'; }, 2000);
+  } catch (e) {}
+});
 document.addEventListener('visibilitychange', () => { if (!document.hidden) loadWarp(); });
 loadWarp();
 setTimeout(loadWarp, 15000);
