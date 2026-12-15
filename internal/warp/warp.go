@@ -56,6 +56,7 @@ type Reader struct {
 	busy    bool
 	blocked bool // Warp を使っているのに warp.sqlite を開けない（macOS の許可が無いなど）
 	read    bool // 今の読み直しで warp.sqlite を読めた（知らせを閉じたことを忘れてよい）
+	gen     int  // セッションが無くなるたびに進める（その前に始まった読み直しの結果は使わない）
 
 	mu    sync.Mutex // 読み直しの中身（uuids・dbc・panes）
 	uuids map[int]string
@@ -88,6 +89,7 @@ func (r *Reader) Lookup(pids []int) map[int]Pane {
 	if len(pids) == 0 {
 		r.pub.Lock()
 		r.blocked, r.read = false, false // セッションが無ければ知らせない（Warp のセッションが全部閉じたときに消す）
+		r.gen++
 		r.pub.Unlock()
 		return nil
 	}
@@ -101,13 +103,16 @@ func (r *Reader) Lookup(pids []int) map[int]Pane {
 	r.pub.Lock()
 	start := !r.busy
 	r.busy = true
+	gen := r.gen
 	r.pub.Unlock()
 	if start {
 		done := make(chan struct{})
 		go func() {
 			res := r.lookup(pids)
 			r.pub.Lock()
-			r.publish(res)
+			if r.gen == gen {
+				r.publish(res)
+			}
 			r.busy = false
 			r.pub.Unlock()
 			close(done)
@@ -250,7 +255,7 @@ func (r *Reader) reload() {
 		if err != nil {
 			c.failedAt = r.now()
 			// 許可が無いかは、自分でファイルを開いて確かめる（sqlite3 の「開けない」「時間切れ」は、ほかのわけでも出るため）
-			c.denied = !errors.Is(err, errFormat) && !errors.Is(err, exec.ErrNotFound) && r.perm != nil && r.perm(path)
+			c.denied = !errors.Is(err, errFormat) && !errors.Is(err, exec.ErrNotFound) && r.perm != nil && within(func() bool { return r.perm(path) })
 			continue
 		}
 		c.failedAt = time.Time{}
@@ -275,8 +280,11 @@ func (r *Reader) reload() {
 		}
 	}
 	// 一度も読めていないファイルが開けないときだけ知らせる（前に読めていれば、その結果で座っている）
-	r.deny = len(paths) == 0 && r.shut != nil && r.shut()
-	r.ok = false
+	// Group Container を開けないのに、そこのファイルを1つも読めていなければ知らせる
+	// （前の置き場所に古い warp.sqlite が残っていて、それだけ読めるときも）
+	shut := r.shut != nil && within(r.shut)
+	r.deny, r.ok = false, false
+	inGroup := false
 	for _, path := range paths {
 		c := r.dbc[path]
 		if c.denied && c.panes == nil {
@@ -284,8 +292,15 @@ func (r *Reader) reload() {
 		}
 		if c.failedAt.IsZero() && c.panes != nil {
 			r.ok = true
+			if strings.Contains(path, string(filepath.Separator)+"Group Containers"+string(filepath.Separator)) {
+				inGroup = true
+			}
 		}
 	}
+	if shut && !inGroup {
+		r.deny = true
+	}
+	r.ok = r.ok && !r.deny // 読めないものが残っていれば「読めた」とは言わない（閉じた知らせを忘れない）
 	r.panes = map[string]Pane{}
 	for _, path := range paths {
 		for u, pn := range r.dbc[path].panes {
@@ -366,6 +381,22 @@ const paneSQL = `select lower(hex(t.uuid)), b.window_id, n.tab_id,
  hex(ifnull(b.custom_title,'')), hex(ifnull(b.color,'')), ifnull(l.is_focused,0)
  from terminal_panes t join pane_nodes n on n.id = t.id join tabs b on b.id = n.tab_id
  join pane_leaves l on l.pane_node_id = t.id;`
+
+// checkWait は、許可の確かめ（ファイル・フォルダーを開く）を待つ長さ。ふつうはすぐ返る。
+// 返らないのは macOS が許可を聞いているあいだなので、許可が無いと数える（読み直しを止めないように）
+const checkWait = time.Second
+
+// within は f を checkWait まで待つ。待ちきれなければ true（許可の確認中）。
+func within(f func() bool) bool {
+	ch := make(chan bool, 1)
+	go func() { ch <- f() }()
+	select {
+	case v := <-ch:
+		return v
+	case <-time.After(checkWait):
+		return true
+	}
+}
 
 // permDenied は、ファイルを開くと「許可が無い」で断られるときに true。
 func permDenied(path string) bool {

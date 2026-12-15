@@ -438,3 +438,54 @@ func TestContainerShut(t *testing.T) {
 		t.Error("want shut when the folder can't be opened")
 	}
 }
+
+// 古い置き場所の warp.sqlite だけ読めても、Group Container を開けなければ知らせる。読めたとは言わない
+func TestBlockedOldFileReadable(t *testing.T) {
+	r, _, _, _ := fakeReader(t)
+	r.shut = func() bool { return true }
+	r.Lookup([]int{1})
+	if !r.Blocked() || r.Readable() {
+		t.Errorf("Blocked %v Readable %v, want true false", r.Blocked(), r.Readable())
+	}
+}
+
+// 許可の確かめが返らない（macOS が聞いている）ときは、待たずに許可が無いと数える
+func TestPermCheckDoesNotHang(t *testing.T) {
+	r, _, _, _ := fakeReader(t)
+	hang := make(chan struct{})
+	defer close(hang)
+	r.query = func(string) ([]paneRow, error) { return nil, errors.New("signal: killed") }
+	r.perm = func(string) bool { <-hang; return false }
+	begin := time.Now()
+	r.Lookup([]int{1})
+	if d := time.Since(begin); d > 3*checkWait {
+		t.Fatalf("took %v", d)
+	}
+	if !r.Blocked() {
+		t.Error("want blocked while macOS is asking")
+	}
+}
+
+// セッションが全部閉じたあとに終わった、前の読み直しの結果は使わない
+func TestStaleLookupAfterClose(t *testing.T) {
+	r, _, _, _ := fakeReader(t)
+	r.sync = false
+	release := make(chan struct{})
+	r.query = func(string) ([]paneRow, error) { <-release; return nil, os.ErrPermission }
+	r.Lookup([]int{1}) // 裏で読み直しが止まっている
+	r.Lookup(nil)      // 最後のセッションが閉じた
+	close(release)
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		r.pub.Lock()
+		busy := r.busy
+		r.pub.Unlock()
+		if !busy {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if r.Blocked() {
+		t.Error("want not blocked after every session closed")
+	}
+}
