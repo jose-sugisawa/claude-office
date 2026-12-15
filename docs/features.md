@@ -58,6 +58,7 @@ Claude Code のセッションを、ドット絵のオフィスに並べて見�
 | 実行ファイル1つ | Go の標準ライブラリだけで、外部ライブラリなし。`claude-office install` で自動起動（macOS は launchd、Linux は systemd、Windows はスタートアップフォルダ） |
 | ステータスラインの登録 | `claude-office statusline install`。元の設定は `.bak` に残す。別のステータスラインを置き換えたら、uninstall で元に戻す |
 | 見本の画面 | `claude-office serve -demo` で、Claude Code がなくても見た目を確かめられる |
+| 新しい版の知らせ | 起動したときと24時間ごとに GitHub の最新リリースを確かめ、新しい版があれば画面の隅に知らせる。自動起動で動いていれば［更新する］の1つで入れ替えて立ち上げ直す（checksums.txt で確かめ、前の版は `.bak`）。そうでなければ `claude-office update` を出す。黙って更新はしない。`CLAUDE_OFFICE_NO_UPDATE_CHECK=1` で問い合わせない |
 
 ## 何が嬉しいか
 

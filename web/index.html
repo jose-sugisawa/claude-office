@@ -98,6 +98,14 @@ body{margin:0;background:var(--night);font-family:-apple-system,BlinkMacSystemFo
 #err{display:none;position:fixed;left:16px;right:16px;top:16px;padding:10px 14px;background:#C2410C;color:#fff;font-size:14px;z-index:40;border-radius:8px}
 #toast{position:fixed;left:50%;top:20px;transform:translateX(-50%);padding:10px 16px;background:var(--night2);color:#fff;border-radius:10px;font-size:14px;opacity:0;transition:opacity .2s;pointer-events:none;max-width:calc(100% - 32px);z-index:35}
 #toast.show{opacity:1}
+/* 新しい版の知らせ（見た目は design の案が届いたら差し替える・仮） */
+#upd{position:fixed;right:16px;bottom:16px;z-index:34;display:flex;align-items:center;flex-wrap:wrap;gap:8px;max-width:calc(100% - 32px);padding:10px 12px;background:var(--night2);color:#F4F1E8;border-radius:10px;font-size:14px}
+#upd[hidden]{display:none}
+#upd .msg{overflow-wrap:anywhere}
+#upd button,#upd a{font:inherit;min-height:32px;padding:0 10px;border:0;border-radius:8px;background:#FFD27A;color:var(--ink);cursor:pointer;text-decoration:none;display:inline-flex;align-items:center}
+#upd a,#upd .x{background:transparent;color:#F4F1E8}
+#upd code{font-family:ui-monospace,Menlo,monospace;background:var(--night);padding:4px 8px;border-radius:6px;user-select:all}
+#upd button:disabled{opacity:.6;cursor:default}
 #card{display:none;position:fixed;left:50%;bottom:16px;transform:translateX(-50%);width:min(780px,calc(100% - 32px));box-sizing:border-box;background:var(--night);color:#F4F1E8;border:3px solid var(--night2);border-radius:16px;box-shadow:0 8px 0 rgba(0,0,0,.35);padding:16px 20px 18px;z-index:25;flex-direction:column;gap:8px}
 #card.open{display:flex}
 #card .meta{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--mute)}
@@ -737,6 +745,7 @@ body.bp-on{overflow:hidden}
 </section>
 <div id="stage"><div id="room"></div></div>
 <div id="toast" role="status" aria-live="polite"></div>
+<div id="upd" role="status" aria-live="polite" hidden></div>
 <div id="ghost" aria-hidden="true"><div class="fig"></div><div class="to"></div></div>
 <div id="move" hidden><div class="box" role="dialog" aria-modal="true" aria-labelledby="move-t">
   <div class="who"><span class="from"></span></div>
@@ -3550,6 +3559,64 @@ async function tick() {
     err.style.display = 'block';
   }
 }
+
+// 新しい版の知らせ。サーバーが GitHub に問い合わせた結果（/api/version）を読むだけ。［×］で閉じた版はもう出さない
+const UPD_KEY = 'co.upd.dismissed';
+const updBox = document.getElementById('upd');
+let updInfo = null, updState = 'idle'; // idle・busy・fail
+function drawUpd() {
+  const v = updInfo && updInfo.latest;
+  if (!v || (updState === 'idle' && load(UPD_KEY, '') === v.version)) { updBox.hidden = true; return; }
+  const ver = 'v' + esc(v.version);
+  const notes = v.url ? `<a href="${esc(v.url)}" target="_blank" rel="noopener">変わったこと</a>` : '';
+  const close = '<button type="button" class="x" data-u="x" aria-label="閉じる">×</button>';
+  let h;
+  if (updState === 'busy') h = `<span class="msg">${ver} に更新しています…</span>`;
+  else if (updState === 'fail') h = `<span class="msg">更新できませんでした。前の版のままです</span><button type="button" data-u="go">もう一度</button>${close}`;
+  else if (updInfo.can_update) h = `<span class="msg">新しい版 ${ver} があります</span><button type="button" data-u="go">更新する</button>${notes}${close}`;
+  else h = `<span class="msg">新しい版 ${ver} があります。ターミナルで</span><code>${esc(updInfo.command || 'claude-office update')}</code><button type="button" data-u="copy">コピー</button>${notes}${close}`;
+  updBox.innerHTML = h;
+  updBox.hidden = false;
+}
+async function loadVersion() {
+  if (updState === 'busy') return;
+  try {
+    const r = await fetch('/api/version', { cache: 'no-store' });
+    if (r.ok) { updInfo = await r.json(); drawUpd(); }
+  } catch (e) {}
+}
+// 立ち上げ直したサーバーが新しい版で返事をするまで待って、読み直す（3分で諦める）
+async function waitRestart(want) {
+  const end = Date.now() + 180000;
+  while (Date.now() < end) {
+    await new Promise(res => setTimeout(res, 1500));
+    try {
+      const r = await fetch('/api/version', { cache: 'no-store' });
+      if (r.ok && (await r.json()).current === want) { location.reload(); return; }
+    } catch (e) {}
+  }
+  updState = 'fail'; drawUpd();
+}
+updBox.addEventListener('click', async e => {
+  const b = e.target.closest('[data-u]');
+  if (!b) return;
+  const v = updInfo && updInfo.latest;
+  if (b.dataset.u === 'x') { if (v) save(UPD_KEY, v.version); updState = 'idle'; drawUpd(); return; }
+  if (b.dataset.u === 'copy') {
+    try { await navigator.clipboard.writeText(updInfo.command || 'claude-office update'); b.textContent = 'コピーしました'; } catch (e) {}
+    return;
+  }
+  if (b.dataset.u !== 'go' || !v) return;
+  updState = 'busy'; drawUpd();
+  try {
+    const r = await fetch('/api/update', { method: 'POST' });
+    if (r.ok) { waitRestart(v.version); return; }
+    if (r.status === 409 && (await r.text()).includes('いま更新しています')) { waitRestart(v.version); return; }
+  } catch (e) {}
+  updState = 'fail'; drawUpd();
+});
+loadVersion();
+setInterval(loadVersion, 30 * 60 * 1000);
 
 let resizeTimer = 0;
 window.addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(relayout, 150); });
