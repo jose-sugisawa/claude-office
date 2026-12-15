@@ -170,7 +170,9 @@ func Restart(out io.Writer) error {
 	case "windows":
 		if p := windowsStartupScript(); os.Getenv("APPDATA") != "" {
 			if _, err := os.Stat(p); err == nil {
-				killOtherWindows()
+				if exe, ok := ConfiguredExe(); ok {
+					killWindowsExe(exe)
+				}
 				if err := exec.Command("wscript", p).Start(); err != nil {
 					return err
 				}
@@ -260,6 +262,15 @@ WantedBy=default.target
 // killOtherWindows は、動いているほかの claude-office を止める（自分は止めない）。
 func killOtherWindows() {
 	exec.Command("taskkill", "/F", "/FI", "IMAGENAME eq claude-office.exe", "/FI", "PID ne "+strconv.Itoa(os.Getpid())).Run()
+}
+
+// killWindowsExe は、自動起動の exe（入れ替えたあとは .bak に名前が変わっている）で動いているオフィスだけを止める。
+// 手で別に動かしているオフィス（-demo など、ほかの場所の exe）は止めない。
+func killWindowsExe(exe string) {
+	q := func(s string) string { return "'" + strings.ReplaceAll(s, "'", "''") + "'" }
+	script := "Get-Process claude-office -ErrorAction SilentlyContinue | Where-Object { $_.Id -ne " + strconv.Itoa(os.Getpid()) +
+		" -and ($_.Path -eq " + q(exe) + " -or $_.Path -eq " + q(exe+".bak") + ") } | Stop-Process -Force"
+	exec.Command("powershell", "-NoProfile", "-NonInteractive", "-Command", script).Run()
 }
 
 // portFree は、自動起動の前にポートが空いているかを確かめる（ほかのプログラムが使っていれば、起動に失敗し続けるため）。

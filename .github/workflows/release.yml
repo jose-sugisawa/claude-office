@@ -38,10 +38,13 @@ jobs:
             v="${GITHUB_REF_NAME#v}"
           fi
           echo "$v" | grep -Eqx '[0-9]+\.[0-9]+\.[0-9]+' || { echo "::error::版の形が違います（0.5.0 の形で）: $v"; exit 1; }
-          if gh api "repos/$GH_REPO/git/ref/tags/v$v" >/dev/null 2>&1; then
+          # 404 だけを「タグなし」とみなす。ほかの失敗（5xx・回数制限）で main から作り直さないよう止める
+          if err=$(gh api "repos/$GH_REPO/git/ref/tags/v$v" 2>&1 >/dev/null); then
             ref="refs/tags/v$v"   # もうあるタグ：その版を作る
-          else
+          elif echo "$err" | grep -q 'HTTP 404'; then
             ref="$GITHUB_SHA"     # 新しい版：main の最新に付ける
+          else
+            echo "::error::タグを確かめられませんでした。時間をおいてやり直してください: $err"; exit 1
           fi
           { echo "version=$v"; echo "tag=v$v"; echo "ref=$ref"; } >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -71,6 +74,8 @@ jobs:
           TAG: ${{ steps.v.outputs.tag }}
         run: |
           if gh release view "$TAG" >/dev/null 2>&1; then
+            # 載せ直すのは、タグのコミットから作ったときだけ（ほかのコミットの中身で上書きしない）
+            [ "$(git rev-parse HEAD)" = "$(git rev-parse "refs/tags/$TAG^{commit}" 2>/dev/null)" ] || { echo "::error::$TAG のリリースはあるのにタグのコミットから作れていません。載せ直しません"; exit 1; }
             gh release upload "$TAG" dist/* --clobber
           else
             gh release create "$TAG" dist/* --title "$TAG" --generate-notes --target "$(git rev-parse HEAD)"

@@ -103,19 +103,31 @@ func Run(cfg Config, stdout, stderr io.Writer) error {
 		if u.Checker != nil && !cfg.Demo {
 			go u.Checker.Run(context.Background()) // 裏で確かめる。画面の返事は待たせない
 		}
-		if u.Restart == nil {
-			u.Restart = func() {
-				srv.Close()
-				update.RestartSelf()
+	}
+	restartFailed := make(chan struct{}, 1)
+	if u := cfg.Updates; u != nil && u.Restart == nil {
+		u.Restart = func() {
+			srv.Close()
+			if err := update.RestartSelf(); err != nil {
+				fmt.Fprintf(stderr, "立ち上げ直せませんでした。このまま動き続けます: %v\n", err)
+				restartFailed <- struct{}{}
 			}
 		}
 	}
-	srv.Handler = Handler(cfg, session.NewWatcher(cfg.Home))
-	err = srv.Serve(ln)
-	if errors.Is(err, http.ErrServerClosed) {
-		select {} // 立ち上げ直しの途中（RestartSelf が新しい方を起動して終わる）。エラーで先に終わらない
+	h := Handler(cfg, session.NewWatcher(cfg.Home))
+	for {
+		srv.Handler = h
+		err = srv.Serve(ln)
+		if !errors.Is(err, http.ErrServerClosed) {
+			return err
+		}
+		// 立ち上げ直しの途中（RestartSelf がうまくいけば、ここで終わる）。新しい方を起動できなかったときだけ、待ち受け直す
+		<-restartFailed
+		if ln, err = net.Listen("tcp", cfg.Addr); err != nil {
+			return err
+		}
+		srv = &http.Server{ReadHeaderTimeout: 5 * time.Second}
 	}
-	return err
 }
 
 // Handler は画面と API をまとめ、guard を前に置いたハンドラーを返す。

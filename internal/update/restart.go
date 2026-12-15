@@ -47,12 +47,16 @@ func WindowsStartupScript() string {
 
 // RestartSelf は、入れ替えたあとの serve を立ち上げ直す。待ち受けを閉じてから呼ぶ。
 // launchd と systemd は、終わると新しい実行ファイルで立ち上げ直してくれるので、終わるだけ。
-// Windows は、スタートアップのスクリプトで（窓を出さずに）新しい方を起動してから終わる。戻らない。
-func RestartSelf() {
-	if Supervisor() == "windows" {
-		exec.Command("wscript", WindowsStartupScript()).Start()
+// Windows は、スタートアップのスクリプトで（窓を出さずに）新しい方を起動してから終わる。
+// うまくいけば戻らない。新しい方を起動できなかったときだけ、エラーを返して動き続ける（落ちたままにしない）。
+func RestartSelf() error {
+	if runtime.GOOS == "windows" {
+		if err := exec.Command("wscript", WindowsStartupScript()).Start(); err != nil {
+			return err
+		}
 	}
 	os.Exit(0)
+	return nil
 }
 
 // InSystemdUnit は、/proc/self/cgroup の中身から、自動起動の claude-office.service の中で動いているかを返す。

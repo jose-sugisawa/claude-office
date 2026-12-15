@@ -20,6 +20,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"runtime/debug"
 	"strings"
 	"time"
@@ -117,6 +118,10 @@ func serve(args []string) error {
 		u := &server.Updates{Checker: &update.Checker{Current: cfg.Version, Source: update.GitHub()}}
 		if exe, err := stableExecutable(); err == nil {
 			u.Exe, u.CanSelf = exe, update.Supervisor() != ""
+			if runtime.GOOS == "windows" { // スタートアップのスクリプトがあるだけでは、この exe から立ち上がったとは限らない
+				c, ok := autostart.ConfiguredExe()
+				u.CanSelf = u.CanSelf && ok && samePath(c, exe)
+			}
 		}
 		cfg.Updates = u
 	}
