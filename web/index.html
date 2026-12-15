@@ -120,8 +120,8 @@ body{margin:0;background:var(--night);font-family:-apple-system,BlinkMacSystemFo
   font-family:-apple-system,BlinkMacSystemFont,'Hiragino Sans','Noto Sans JP',sans-serif}
 /* 更新中：左から右へ、コマ送りで進む帯（点滅ではない）。動きを減らす設定では止まる */
 #upd .bar{height:6px;border-radius:3px;background:var(--night);overflow:hidden}
-#upd .bar i{display:block;width:25%;height:100%;background:#FFD27A;animation:upd-run 2.4s steps(6,end) infinite}
-@keyframes upd-run{from{transform:translateX(-100%)}to{transform:translateX(400%)}}
+#upd .bar i{display:block;width:25%;height:100%;background:#FFD27A;animation:upd-run 1.6s steps(4,end) infinite}
+@keyframes upd-run{from{transform:translateX(0)}to{transform:translateX(400%)}}
 @media (prefers-reduced-motion:reduce){#upd .bar i{animation:none;width:100%;opacity:.5}}
 /* 失敗：文の色だけ変える（#made .s.err と同じ色）。赤い地にはしない */
 #upd.fail .t{color:#FFB4A8}
