@@ -7,10 +7,13 @@
 package warp
 
 import (
+	"bytes"
 	"context"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"hash/fnv"
+	"log"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -42,21 +45,24 @@ type Reader struct {
 
 	now  func() time.Time
 	sync bool // テスト用：裏で読まず、その場で読む
+	logf func(format string, args ...any)
 
 	// pub は画面に返す結果。読み直しは裏で1つずつ（Warp のファイルや ps が待たせても、画面の読み込みは止めない）
-	pub  sync.Mutex
-	last map[int]Pane
-	busy bool
+	pub     sync.Mutex
+	last    map[int]Pane
+	busy    bool
+	blocked bool // Warp を使っているのに warp.sqlite を開けない（macOS の許可が無いなど）
 
 	mu    sync.Mutex // 読み直しの中身（uuids・dbc・panes）
 	uuids map[int]string
 	dbc   map[string]*dbCache // warp.sqlite のパス → 読み取り結果
 	panes map[string]Pane     // uuid（小文字の16進）→ タブ（全部のファイルをまとめたもの）
+	deny  bool                // 読み直しで分かった blocked（pub に写す）
 }
 
 // New は、ホームディレクトリの下の Warp を読む Reader を作る。
 func New(home string) *Reader {
-	r := &Reader{home: home, envOf: envOf, query: query, now: time.Now, uuids: map[int]string{}}
+	r := &Reader{home: home, envOf: envOf, query: query, now: time.Now, logf: log.Printf, uuids: map[int]string{}}
 	r.dbs = r.candidates
 	return r
 }
@@ -73,7 +79,11 @@ func (r *Reader) Lookup(pids []int) map[int]Pane {
 		return nil
 	}
 	if r.sync {
-		return r.lookup(pids)
+		res := r.lookup(pids)
+		r.pub.Lock()
+		r.publish(res)
+		r.pub.Unlock()
+		return res
 	}
 	r.pub.Lock()
 	start := !r.busy
@@ -84,7 +94,8 @@ func (r *Reader) Lookup(pids []int) map[int]Pane {
 		go func() {
 			res := r.lookup(pids)
 			r.pub.Lock()
-			r.last, r.busy = res, false
+			r.publish(res)
+			r.busy = false
 			r.pub.Unlock()
 			close(done)
 		}()
@@ -105,6 +116,33 @@ func (r *Reader) Lookup(pids []int) map[int]Pane {
 		}
 	}
 	return out
+}
+
+// publish は読み直しの結果を画面向けに写す。読めない・読めるようになったときは、ログに1行だけ書く（pub を持って呼ぶ）。
+func (r *Reader) publish(res map[int]Pane) {
+	r.last = res
+	r.mu.Lock()
+	deny := r.deny
+	r.mu.Unlock()
+	if deny != r.blocked && r.logf != nil {
+		if deny {
+			r.logf("Warp のタブを読めません（macOS の「ほかのアプリのデータ」の許可が無いなど）。名前で島を決めます")
+		} else {
+			r.logf("Warp のタブを読めるようになりました")
+		}
+	}
+	r.blocked = deny
+}
+
+// Blocked は、Warp の中のセッションがあるのに warp.sqlite を開けず、タブで島を決められないときに true。
+// （中身の形が変わった・sqlite3 が無いときは false。許可で直るときだけ知らせるため）
+func (r *Reader) Blocked() bool {
+	if r == nil {
+		return false
+	}
+	r.pub.Lock()
+	defer r.pub.Unlock()
+	return r.blocked
 }
 
 // lookup は、その場で ps と warp.sqlite を読んで引く。
@@ -139,6 +177,7 @@ func (r *Reader) lookup(pids []int) map[int]Pane {
 		}
 	}
 	if !anyWarp {
+		r.deny = false
 		return nil
 	}
 	r.reload()
@@ -161,6 +200,7 @@ type dbCache struct {
 	stamp    string
 	panes    map[string]Pane
 	failedAt time.Time // 最後に読めなかった時刻（読めたらゼロ）
+	denied   bool      // 最後の読み取りで、ファイルを開けなかった（許可が無い・許可の確認で時間切れ）
 }
 
 // reload は、warp.sqlite（Stable と Preview の両方を開いていれば全部）のうち変わったものだけ読み直す。
@@ -185,9 +225,11 @@ func (r *Reader) reload() {
 		rows, err := r.query(path)
 		if err != nil {
 			c.failedAt = r.now()
+			c.denied = !errors.Is(err, errFormat) && !errors.Is(err, exec.ErrNotFound)
 			continue
 		}
 		c.failedAt = time.Time{}
+		c.denied = false
 		c.panes = map[string]Pane{}
 		for _, row := range rows {
 			u := strings.ToLower(row.UUID)
@@ -205,6 +247,13 @@ func (r *Reader) reload() {
 	for path := range r.dbc {
 		if !keep[path] {
 			delete(r.dbc, path)
+		}
+	}
+	// 一度も読めていないファイルが開けないときだけ知らせる（前に読めていれば、その結果で座っている）
+	r.deny = false
+	for _, path := range paths {
+		if c := r.dbc[path]; c.denied && c.panes == nil {
+			r.deny = true
 		}
 	}
 	r.panes = map[string]Pane{}
@@ -276,6 +325,9 @@ const paneSQL = `select lower(hex(t.uuid)), b.window_id, n.tab_id,
  from terminal_panes t join pane_nodes n on n.id = t.id join tabs b on b.id = n.tab_id
  join pane_leaves l on l.pane_node_id = t.id;`
 
+// errFormat は、warp.sqlite は開けたが、中身が思っている形ではないとき（Warp の保存の形が変わった）。
+var errFormat = errors.New("warp.sqlite の形が思っているものと違います")
+
 func query(path string) ([]paneRow, error) {
 	bin, err := exec.LookPath("sqlite3")
 	if err != nil {
@@ -286,9 +338,17 @@ func query(path string) ([]paneRow, error) {
 	// 読むだけで開く。Warp が書いている途中なら少し待つ
 	out, err := exec.CommandContext(ctx, bin, "-readonly", "-batch", "-noheader", "-list", "-separator", "|", "-cmd", ".timeout 500", path, paneSQL).Output()
 	if err != nil {
+		var ee *exec.ExitError
+		if errors.As(err, &ee) && ctx.Err() == nil && (bytes.Contains(ee.Stderr, []byte("no such table")) || bytes.Contains(ee.Stderr, []byte("no such column"))) {
+			return nil, fmt.Errorf("%w: %s", errFormat, bytes.TrimSpace(ee.Stderr))
+		}
 		return nil, err
 	}
-	return parseRows(out)
+	rows, err := parseRows(out)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", errFormat, err)
+	}
+	return rows, nil
 }
 
 func parseRows(b []byte) ([]paneRow, error) {

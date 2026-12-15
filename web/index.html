@@ -99,15 +99,17 @@ body{margin:0;background:var(--night);font-family:-apple-system,BlinkMacSystemFo
 #toast{position:fixed;left:50%;top:20px;transform:translateX(-50%);padding:10px 16px;background:var(--night2);color:#fff;border-radius:10px;font-size:14px;opacity:0;transition:opacity .2s;pointer-events:none;max-width:calc(100% - 32px);z-index:35}
 #toast.show{opacity:1}
 /* 新しい版の知らせ（design 案・12/15）。#made（島を作ったあとの知らせ）と同じ言葉で作る */
-#upd{position:fixed;left:16px;bottom:16px;z-index:24;width:328px;max-width:calc(100% - 32px);box-sizing:border-box;
+/* 左下の知らせの置き場。2つ出たら上に積む（Warp の知らせ → 新しい版の知らせの順） */
+#notes{position:fixed;left:16px;bottom:16px;z-index:24;width:328px;max-width:calc(100% - 32px);display:flex;flex-direction:column;gap:8px}
+#upd,#wrn{position:relative;box-sizing:border-box;
   display:flex;flex-direction:column;flex-wrap:nowrap;align-items:stretch;text-align:left;gap:10px;padding:12px 14px 14px;
   background:var(--night2);color:#fff;border-radius:14px;box-shadow:0 6px 0 rgba(0,0,0,.3);font-size:14px;line-height:1.5}
-#upd[hidden]{display:none}
-#upd .t{display:flex;align-items:flex-start;gap:8px;font-size:14px;font-weight:700;padding-right:32px}
+#upd[hidden],#wrn[hidden]{display:none}
+#upd .t,#wrn .t{display:flex;align-items:flex-start;gap:8px;font-size:14px;font-weight:700;padding-right:32px}
 #upd .t svg{flex:none;margin-top:3px;shape-rendering:crispEdges}
 #upd .t .v{white-space:nowrap}
-#upd .s{font-size:13px;color:#C9CEE3;margin-top:-6px}
-#upd .x{position:absolute;right:2px;top:0;width:44px;height:44px;border:0;background:none;color:#C9CEE3;font-size:20px;cursor:pointer}
+#upd .s,#wrn .s{font-size:13px;color:#C9CEE3;margin-top:-6px}
+#upd .x,#wrn .x{position:absolute;right:2px;top:0;width:44px;height:44px;border:0;background:none;color:#C9CEE3;font-size:20px;cursor:pointer}
 #upd .row{display:flex;align-items:center;gap:6px}
 #upd .go,#upd .sub{font:inherit;font-size:14px;font-weight:700;min-height:40px;padding:0 14px;border-radius:8px;cursor:pointer;
   display:inline-flex;align-items:center;text-decoration:none;box-sizing:border-box}
@@ -124,9 +126,9 @@ body{margin:0;background:var(--night);font-family:-apple-system,BlinkMacSystemFo
 @keyframes upd-run{from{transform:translateX(0)}to{transform:translateX(400%)}}
 @media (prefers-reduced-motion:reduce){#upd .bar i{animation:none;width:100%;opacity:.5}}
 /* 失敗：文の色だけ変える（#made .s.err と同じ色）。赤い地にはしない */
-#upd.fail .t{color:#FFB4A8}
+#upd.fail .t,#wrn .t{color:#FFB4A8}
 /* スマホ：右下の拡大ボタンの上に、横いっぱい */
-@media (max-width:560px){#upd{left:12px;right:12px;bottom:76px;width:auto;max-width:none}}
+@media (max-width:560px){#notes{left:12px;right:12px;bottom:76px;width:auto;max-width:none}}
 #card{display:none;position:fixed;left:50%;bottom:16px;transform:translateX(-50%);width:min(780px,calc(100% - 32px));box-sizing:border-box;background:var(--night);color:#F4F1E8;border:3px solid var(--night2);border-radius:16px;box-shadow:0 8px 0 rgba(0,0,0,.35);padding:16px 20px 18px;z-index:25;flex-direction:column;gap:8px}
 #card.open{display:flex}
 #card .meta{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--mute)}
@@ -766,7 +768,7 @@ body.bp-on{overflow:hidden}
 </section>
 <div id="stage"><div id="room"></div></div>
 <div id="toast" role="status" aria-live="polite"></div>
-<div id="upd" role="status" aria-live="polite" hidden></div>
+<div id="notes"><div id="wrn" role="status" aria-live="polite" hidden></div><div id="upd" role="status" aria-live="polite" hidden></div></div>
 <div id="ghost" aria-hidden="true"><div class="fig"></div><div class="to"></div></div>
 <div id="move" hidden><div class="box" role="dialog" aria-modal="true" aria-labelledby="move-t">
   <div class="who"><span class="from"></span></div>
@@ -3660,6 +3662,28 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) load
 loadVersion();
 setTimeout(loadVersion, 15000); // サーバーと同時に開いたとき、裏の最初の確認が終わったころにもう1度
 setInterval(loadVersion, 30 * 60 * 1000);
+
+// Warp のタブを読めない知らせ（macOS の許可が無いと、同じタブの人を同じ島に座らせられない）。
+// ［×］で閉じても、開き直せばまた出る（直すまで名前で島を決めているため）
+const wrnBox = document.getElementById('wrn');
+let wrnClosed = false;
+async function loadWarp() {
+  try {
+    const r = await fetch('/api/warp', { cache: 'no-store' });
+    if (!r.ok) return;
+    const blocked = (await r.json()).blocked === true;
+    if (!blocked) wrnClosed = false;
+    if (blocked && !wrnClosed && wrnBox.hidden) {
+      wrnBox.innerHTML = '<div class="t"><span>Warp のタブを読めません</span></div><div class="s">macOS の許可が無いため、名前で島を決めています。確認が出たら「許可」を、出ないときはフルディスクアクセスに claude-office を足すと直ります</div><button type="button" class="x" aria-label="閉じる">×</button>';
+    }
+    wrnBox.hidden = !blocked || wrnClosed;
+  } catch (e) {}
+}
+wrnBox.addEventListener('click', e => { if (e.target.closest('.x')) { wrnClosed = true; wrnBox.hidden = true; } });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) loadWarp(); });
+loadWarp();
+setTimeout(loadWarp, 15000);
+setInterval(loadWarp, 60 * 1000);
 
 let resizeTimer = 0;
 window.addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(relayout, 150); });

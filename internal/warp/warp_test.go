@@ -1,7 +1,10 @@
 package warp
 
 import (
+	"context"
 	"encoding/hex"
+	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -285,4 +288,89 @@ func TestLookupDoesNotBlock(t *testing.T) {
 		time.Sleep(20 * time.Millisecond)
 	}
 	t.Fatal("the result never arrived")
+}
+
+// 一度も読めていない warp.sqlite を開けないときだけ Blocked。形が違う・sqlite3 が無いときは知らせない
+func TestBlocked(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		err  error
+		want bool
+	}{
+		{"permission", os.ErrPermission, true},
+		{"timeout", context.DeadlineExceeded, true},
+		{"format", fmt.Errorf("%w: no such table: tabs", errFormat), false},
+		{"no sqlite3", &exec.Error{Name: "sqlite3", Err: exec.ErrNotFound}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r, _, _, _ := fakeReader(t)
+			var logs []string
+			r.logf = func(f string, a ...any) { logs = append(logs, fmt.Sprintf(f, a...)) }
+			r.query = func(string) ([]paneRow, error) { return nil, tc.err }
+			r.Lookup([]int{1})
+			if got := r.Blocked(); got != tc.want {
+				t.Errorf("Blocked = %v, want %v", got, tc.want)
+			}
+			r.Lookup([]int{1})
+			if tc.want && len(logs) != 1 {
+				t.Errorf("logs %q, want one line", logs)
+			}
+			if !tc.want && len(logs) != 0 {
+				t.Errorf("logs %q, want none", logs)
+			}
+		})
+	}
+}
+
+func TestBlockedRecovers(t *testing.T) {
+	r, _, _, db := fakeReader(t)
+	var logs []string
+	r.logf = func(f string, a ...any) { logs = append(logs, fmt.Sprintf(f, a...)) }
+	good := r.query
+	r.query = func(string) ([]paneRow, error) { return nil, os.ErrPermission }
+	r.Lookup([]int{1})
+	if !r.Blocked() {
+		t.Fatal("want blocked")
+	}
+	// 許可されたら（ファイルが変わるか、時間がたって読み直すと）知らせを消す
+	r.query = good
+	r.now = func() time.Time { return time.Now().Add(retryAfter + time.Second) }
+	if got := r.Lookup([]int{1}); got[1].Tab == "" {
+		t.Errorf("want tabs after the permission is given, got %v", got)
+	}
+	if r.Blocked() || len(logs) != 2 {
+		t.Errorf("Blocked %v, logs %q", r.Blocked(), logs)
+	}
+	// 前に読めていれば、あとで開けなくなっても前の結果で座れているので知らせない
+	r.query = func(string) ([]paneRow, error) { return nil, os.ErrPermission }
+	later := time.Now().Add(time.Hour)
+	os.Chtimes(db, later, later)
+	r.Lookup([]int{1})
+	if r.Blocked() {
+		t.Error("want not blocked while the last tabs are still used")
+	}
+	// Warp の外のセッションだけなら知らせない
+	r2, _, _, _ := fakeReader(t)
+	r2.query = func(string) ([]paneRow, error) { return nil, os.ErrPermission }
+	r2.Lookup([]int{3})
+	if r2.Blocked() {
+		t.Error("want not blocked without Warp sessions")
+	}
+}
+
+// 中身の形が違う warp.sqlite は errFormat（許可の知らせを出さない）
+func TestQueryFormatError(t *testing.T) {
+	if _, err := exec.LookPath("sqlite3"); err != nil {
+		t.Skip("sqlite3 がない")
+	}
+	db := filepath.Join(t.TempDir(), "warp.sqlite")
+	if out, err := exec.Command("sqlite3", db, "create table other (id integer);").CombinedOutput(); err != nil {
+		t.Fatalf("%v %s", err, out)
+	}
+	if _, err := query(db); !errors.Is(err, errFormat) {
+		t.Errorf("err %v, want errFormat", err)
+	}
+	if _, err := query(filepath.Join(t.TempDir(), "nodir", "warp.sqlite")); err == nil || errors.Is(err, errFormat) {
+		t.Errorf("err %v, want an open error", err)
+	}
 }

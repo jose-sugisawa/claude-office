@@ -1,4 +1,4 @@
-// Package server は、オフィスの画面と API（/api/crew・/api/islands・/api/usage・/api/today・/api/decisions・/api/balls・/api/reviews）を手元に出す。
+// Package server は、オフィスの画面と API（/api/crew・/api/islands・/api/usage・/api/today・/api/decisions・/api/balls・/api/reviews・/api/warp）を手元に出す。
 // 読むだけの API と、この画面からの書き換えだけを受け付ける（guard・sameOrigin）。
 package server
 
@@ -176,6 +176,10 @@ func Handler(cfg Config, w *session.Watcher) http.Handler {
 	handleBalls(mux, cfg)
 	handleVersion(mux, cfg)
 	handleReviews(mux, cfg)
+	// Warp のタブを読めないか（画面で、許可の直し方を知らせる）
+	mux.HandleFunc("/api/warp", func(rw http.ResponseWriter, r *http.Request) {
+		writeJSON(rw, map[string]bool{"blocked": !cfg.Demo && w.WarpBlocked()})
+	})
 	mux.HandleFunc("/api/crew", func(rw http.ResponseWriter, r *http.Request) {
 		if cfg.Demo {
 			writeJSON(rw, demoCrew(time.Now()))
