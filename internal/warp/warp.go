@@ -235,7 +235,22 @@ type dbCache struct {
 // reload は、warp.sqlite（Stable と Preview の両方を開いていれば全部）のうち変わったものだけ読み直す。
 // 読めなかったファイルは前の結果を使い、ほかのファイルはそのまま読む。
 func (r *Reader) reload() {
-	paths, stamps := stamps(r.dbs())
+	// 探す・大きさを見るのも、macOS が許可を聞いているあいだは止まるので、待つのは checkWait まで。
+	// 待ちきれなければ許可が無いと数え、前に読めたタブはそのまま使う
+	type found struct{ paths, stamps []string }
+	ch := make(chan found, 1)
+	go func() {
+		p, s := stamps(r.dbs())
+		ch <- found{p, s}
+	}()
+	var f found
+	select {
+	case f = <-ch:
+	case <-time.After(checkWait):
+		r.deny, r.ok = true, false
+		return
+	}
+	paths, stamps := f.paths, f.stamps
 	if r.dbc == nil {
 		r.dbc = map[string]*dbCache{}
 	}

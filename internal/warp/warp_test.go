@@ -490,3 +490,19 @@ func TestStaleLookupAfterClose(t *testing.T) {
 		t.Error("want not blocked after every session closed")
 	}
 }
+
+// Warp の置き場所を探すところで止まっても（macOS が許可を聞いている）、待たずに許可が無いと数える
+func TestSearchDoesNotHang(t *testing.T) {
+	r, _, _, _ := fakeReader(t)
+	hang := make(chan struct{})
+	defer close(hang)
+	r.dbs = func() []string { <-hang; return nil }
+	begin := time.Now()
+	r.Lookup([]int{1})
+	if d := time.Since(begin); d > 3*checkWait {
+		t.Fatalf("took %v", d)
+	}
+	if !r.Blocked() || r.Readable() {
+		t.Errorf("Blocked %v Readable %v, want true false", r.Blocked(), r.Readable())
+	}
+}

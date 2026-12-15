@@ -182,7 +182,7 @@ func Handler(cfg Config, w *session.Watcher) http.Handler {
 		// readable：読めたと分かったときだけ true（立ち上げ直後の false で、画面が閉じたことを忘れないように）
 		v := warpStatus{Blocked: !cfg.Demo && w.WarpBlocked(), Readable: !cfg.Demo && w.WarpReadable()}
 		if v.Blocked {
-			v.Exe, v.Restart = warpFix.Exe, warpFix.Restart
+			v.Exe, v.Restart, v.Terminal = warpFix.Exe, warpFix.Restart, warpFix.Terminal
 		}
 		writeJSON(rw, v)
 	})

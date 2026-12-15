@@ -115,16 +115,20 @@ body{margin:0;background:var(--night);font-family:-apple-system,BlinkMacSystemFo
 #upd .go,#upd .sub{font:inherit;font-size:14px;font-weight:700;min-height:40px;padding:0 14px;border-radius:8px;cursor:pointer;
   display:inline-flex;align-items:center;text-decoration:none;box-sizing:border-box}
 #upd .go{border:0;background:#FFD27A;color:var(--ink)}
-#wrn button.sub{font:inherit;font-size:13px;color:#fff;background:none;border:0;padding:0;margin-left:4px;cursor:pointer;text-decoration:underline;text-underline-offset:3px}
-#wrn ol{margin:0;padding:0 0 0 1.3em;font-size:13px;color:#C9CEE3;display:flex;flex-direction:column;gap:6px}
+/* 文字のリンク。見た目は文字のまま、上下の余白で押せる高さを 44px にする */
+#wrn button.sub{font:inherit;font-size:13px;color:#fff;background:none;border:0;padding:13px 4px;margin:-13px -4px;cursor:pointer;text-decoration:underline;text-underline-offset:3px}
+#wrn ol{margin:0;padding:0 0 16px 1.3em;font-size:13px;color:#C9CEE3;display:flex;flex-direction:column;gap:6px}
 #wrn ol b{color:#fff;font-weight:700}
-#wrn .steps{display:flex;flex-direction:column;gap:8px;max-height:min(52vh,420px);overflow:auto}
+#wrn .nb{white-space:nowrap}
+/* 手順だけをスクロールし、［手順を閉じる］はいつも見える。下の端は地の色へ消して、続きがあると分かるように */
+#wrn .steps{max-height:min(40vh,380px);overflow:auto;overscroll-behavior:contain}
+#wrn .steps::after{content:"";display:block;position:sticky;bottom:0;height:16px;margin-top:-16px;background:linear-gradient(rgba(45,50,88,0),var(--night2));pointer-events:none}
 #upd .sub{border:0;background:none;color:#fff;font-weight:400;text-decoration:underline;text-underline-offset:3px;padding:0 10px}
 #upd .cmd,#wrn .cmd{display:flex;align-items:center;gap:6px;min-height:44px;padding:0 4px 0 12px;background:var(--night);border-radius:10px;
   font-family:ui-monospace,'SF Mono',Menlo,monospace;font-size:14px;color:#FFD27A;white-space:nowrap}
 #wrn .cmd{min-height:40px;font-size:12px;margin-top:4px;white-space:normal;padding-top:6px;padding-bottom:6px}
-#wrn .cmd code{overflow:visible;word-break:break-all}
 #upd .cmd code,#wrn .cmd code{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;user-select:all}
+#wrn .cmd code{overflow:visible;overflow-wrap:anywhere}
 #upd .cmd button,#wrn .cmd button{font:inherit;font-family:inherit;font-size:13px;font-weight:700;min-height:36px;padding:0 10px;border:0;border-radius:8px;background:var(--night2);color:#fff;cursor:pointer;
   font-family:-apple-system,BlinkMacSystemFont,'Hiragino Sans','Noto Sans JP',sans-serif}
 /* 更新中：左から右へ、コマ送りで進む帯（点滅ではない）。動きを減らす設定では止まる */
@@ -3691,22 +3695,30 @@ let wrnInfo = {}, wrnOpen = false;
 // 直し方：まず確認の「許可」（いちばん狭い許可）。出ないときだけフルディスクアクセス（広い許可）。
 // 画面の名前は macOS の日本語の表示どおり。場所は、今動いているこのプログラムの場所をサーバーから受け取る
 function drawWrn() {
-  const cmd = (t, k) => `<div class="cmd"><code>${esc(t)}</code><button type="button" data-w="${k}">コピー</button></div>`;
+  // 帯の中は「/」の後ろでだけ折る（claude-office や $(id -u) を切らない。コピーする中身は変えない）
+  const fold = t => esc(t).split('/').map(x => `<span class="nb">${x}</span>`).join('/<wbr>');
+  const cmd = (t, k) => `<div class="cmd"><code>${fold(t)}</code><button type="button" data-w="${k}">コピー</button></div>`;
   let h = '<div class="t"><span>Warp のタブを読めません</span></div><div class="s"><span class="nw">macOS の許可が無いため、</span><span class="nw">名前で島を決めています</span></div>';
   if (!wrnOpen) {
     h += '<div class="s">確認が出たら「許可」を押してください。<button type="button" class="sub" data-w="open" aria-expanded="false">手順を見る</button></div>';
   } else {
-    const exe = wrnInfo.exe ? cmd(wrnInfo.exe, 'exe') : '<div>claude-office を入れた場所（<code>which claude-office</code> で分かります）</div>';
-    const restart = wrnInfo.restart ? cmd(wrnInfo.restart, 'restart') : '<div>動かしているターミナルで Ctrl-C で止め、もう一度開きます</div>';
-    h += `<div class="steps" role="region" aria-label="許可の手順"><ol>
-<li>Mac の画面に、claude-office が<b>ほかのアプリのデータ</b>へのアクセスを求める確認が出ていれば、<b>「許可」</b>を押します。これだけで直ります</li>
-<li>確認が出ないときだけ：<b>システム設定</b> → <b>プライバシーとセキュリティ</b> → <b>フルディスクアクセス</b> を開きます（広い許可なので、1 で直らないときだけ）</li>
-<li>一覧の下の<b>「＋」</b>を押し、パスワードか Touch ID を入れます</li>
-<li><b>⌘⇧G</b> を押して次の場所を貼り、<b>「開く」</b>を押します${exe}</li>
-<li>一覧に出た <b>claude-office をオン</b>にします</li>
-<li>claude-office を立ち上げ直します（終了するまで効きません）${restart}</li>
+    // ターミナルから開いているときは、macOS はそのターミナルのアプリに許可を聞く（claude-office ではなく）
+    const term = wrnInfo.terminal === true;
+    const who = term ? 'claude-office を開いた<b>ターミナルのアプリ</b>（ターミナル・iTerm など）' : 'claude-office';
+    const exe = term ? '<div>（先にアプリケーションのフォルダーから、そのターミナルのアプリを選びます）</div>'
+      : wrnInfo.exe ? cmd(wrnInfo.exe, 'exe') : '<div>claude-office を入れた場所（<code>which claude-office</code> で分かります）</div>';
+    const restart = wrnInfo.restart ? cmd(wrnInfo.restart, 'restart')
+      : term ? '<div>動かしているターミナルで Ctrl-C で止め、もう一度開きます（そのターミナルのアプリも終了して開き直します）</div>'
+      : '<div>自動起動なら <code>launchctl kickstart -k gui/$(id -u)/dev.claude-office</code>、ターミナルで動かしているなら Ctrl-C で止めてもう一度開きます</div>';
+    h += `<div class="steps" role="region" aria-label="許可の手順" tabindex="0"><ol>
+<li>Mac の画面に、${who}が<b>ほかのアプリのデータ</b>へのアクセスを求める確認が出ていれば、<b>「許可」</b>を押します。これだけで直ります</li>
+<li>確認が出ないときだけ：<b>システム設定</b> → <b>プライバシーとセキュリティ</b> → <b>フルディスクアクセス</b> を開きます（広い許可です）</li>
+<li>一覧にもう${term ? 'そのアプリ' : ' claude-office '}があれば、選んで<b>「−」</b>で外します（入れ直すと前の許可は効かないため）。そのあと<b>「＋」</b>を押し、パスワードか Touch ID を入れます</li>
+<li>${term ? '' : '<b>⌘⇧G</b> を押して次の場所を貼り、'}<b>「開く」</b>を押します${exe}</li>
+<li>一覧に出た <b>${term ? 'そのアプリ' : 'claude-office '}をオン</b>にします</li>
+<li>claude-office を立ち上げ直します（立ち上げ直すまで効きません）${restart}</li>
 <li>1分ほどで、同じタブの人が同じ島に座ります</li>
-</ol><div class="s" style="margin-top:0"><button type="button" class="sub" data-w="close" aria-expanded="true" style="margin-left:0">手順を閉じる</button></div></div>`;
+</ol></div><div class="s" style="margin-top:-2px"><button type="button" class="sub" data-w="close" aria-expanded="true">手順を閉じる</button></div>`;
   }
   wrnBox.innerHTML = h + '<button type="button" class="x" aria-label="閉じる">×</button>';
 }

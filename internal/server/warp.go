@@ -9,10 +9,11 @@ import (
 
 // warpStatus は GET /api/warp の返事。
 type warpStatus struct {
-	Blocked  bool   `json:"blocked"`           // Warp の中のセッションがあるのに、Warp のタブを読めない（macOS の許可が無い）
-	Readable bool   `json:"readable"`          // 最後の読み直しで読めた（画面は、閉じた知らせをこのときだけ忘れる）
-	Exe      string `json:"exe,omitempty"`     // フルディスクアクセスに足す、今動いているこのプログラムの場所（blocked のときだけ）
-	Restart  string `json:"restart,omitempty"` // 許可のあとに立ち上げ直す1行（自動起動で動いているときだけ）
+	Blocked  bool   `json:"blocked"`            // Warp の中のセッションがあるのに、Warp のタブを読めない（macOS の許可が無い）
+	Readable bool   `json:"readable"`           // 最後の読み直しで読めた（画面は、閉じた知らせをこのときだけ忘れる）
+	Exe      string `json:"exe,omitempty"`      // フルディスクアクセスに足す、今動いているこのプログラムの場所（blocked のときだけ）
+	Restart  string `json:"restart,omitempty"`  // 許可のあとに立ち上げ直す1行（自動起動で動いているときだけ）
+	Terminal bool   `json:"terminal,omitempty"` // ターミナルから開いている（macOS はターミナルのアプリに許可を聞く）
 }
 
 // warpFixInfo は、直し方に出す場所と、立ち上げ直す1行を決める。
@@ -30,6 +31,8 @@ func warpFixInfo(cfg Config) warpStatus {
 	}
 	if update.Supervisor() == "launchd" {
 		v.Restart = "launchctl kickstart -k gui/$(id -u)/" + update.LaunchdLabel
+	} else {
+		v.Terminal = true
 	}
 	return v
 }
