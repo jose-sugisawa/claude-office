@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -126,7 +127,7 @@ func TestApply(t *testing.T) {
 	if b, _ := os.ReadFile(exe + ".bak"); string(b) != "old" {
 		t.Errorf("前の版が残っていない: %s", b)
 	}
-	if st, _ := os.Stat(exe); st.Mode().Perm()&0o100 == 0 {
+	if st, _ := os.Stat(exe); runtime.GOOS != "windows" && st.Mode().Perm()&0o100 == 0 { // Windows には実行の印が無い
 		t.Error("実行できない")
 	}
 	if left, _ := filepath.Glob(filepath.Join(filepath.Dir(exe), ".claude-office-new-*")); len(left) > 0 {
