@@ -7,7 +7,7 @@ English | [日本語](README.ja.md)
 A local tool that lays out your running Claude Code sessions in a pixel-art office.
 It is for people who give each of many Claude Code sessions its own role, to keep the work clearly divided and moving efficiently. When you come back to your desk, you can see at a glance which sessions are working and which are waiting on you.
 
-![Demo: a hand goes up when a session waits for you, the card with the last reply and its trust level, answering the boss's questions in the decision box, a session moving up a level, and one-click update to a new version](docs/demo.gif)
+![Demo: a hand goes up when a session waits for you, the card with its trust level and your ball, answering the boss's questions in the decision box, a session moving up a level, and one-click update to a new version](docs/demo.gif)
 
 The UI is currently in Japanese.
 
