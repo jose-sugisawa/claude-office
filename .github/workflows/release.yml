@@ -5,6 +5,10 @@ name: release
 #   - Actions の「release」→「Run workflow」で版（例 0.5.0）を入れる（スマホの GitHub アプリからも押せる）。
 #     main の最新にタグを付けて出す。もう出した版を入れると、その版のファイルを作り直して載せ直す。
 # リリースのページが先にあっても（GitHub の画面で作った時など）、ファイルを載せる。
+# Mac 版の署名：秘密 MACOS_CERT_P12（Developer ID Application の .p12 を base64 にした文字）と
+# MACOS_CERT_PASSWORD があるときだけ、Mac 版に Developer ID の署名を付ける（名前 dev.claude-office）。
+# 同じ署名で出し続けると、版を上げても macOS の許可（フルディスクアクセスなど）が外れない。
+# 秘密が無いとき（フォークなど）は、今までどおり署名なし（ad-hoc）で出す。
 on:
   push:
     tags: ['v*']
@@ -55,9 +59,31 @@ jobs:
         with:
           go-version: stable
       - run: go test ./...
+      - name: Mac 版の署名の用意（秘密があるときだけ）
+        id: sign
+        env:
+          P12: ${{ secrets.MACOS_CERT_P12 }}
+          PW: ${{ secrets.MACOS_CERT_PASSWORD }}
+          RCS_URL: https://github.com/indygreg/apple-platform-rs/releases/download/apple-codesign%2F0.29.0/apple-codesign-0.29.0-x86_64-unknown-linux-musl.tar.gz
+          RCS_SHA256: dbe85cedd8ee4217b64e9a0e4c2aef92ab8bcaaa41f20bde99781ff02e600002
+        run: |
+          if [ -z "$P12" ] || [ -z "$PW" ]; then
+            echo "署名の秘密が無いので、Mac 版は今までどおり署名なし（ad-hoc）で作ります"
+            echo "on=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          d="$RUNNER_TEMP/sign"; mkdir -p "$d"; chmod 700 "$d"
+          umask 077
+          printf %s "$P12" | base64 -d > "$d/cert.p12"
+          printf %s "$PW" > "$d/pw.txt"
+          # 署名の道具 rcodesign（apple-codesign 0.29.0）。版と checksum を固定する
+          curl -fsSL -o "$d/rcs.tar.gz" "$RCS_URL"
+          echo "$RCS_SHA256  $d/rcs.tar.gz" | sha256sum -c -
+          tar -xzf "$d/rcs.tar.gz" -C "$d" --strip-components=1
+          echo "on=true" >> "$GITHUB_OUTPUT"
       - name: ビルド
         env:
           V: ${{ steps.v.outputs.version }}
+          SIGN: ${{ steps.sign.outputs.on }}
         run: |
           mkdir -p dist
           for t in darwin/amd64 darwin/arm64 linux/amd64 linux/arm64 windows/amd64 windows/arm64; do
@@ -65,10 +91,20 @@ jobs:
             dir="build/$name"; mkdir -p "$dir"
             exe=claude-office; [ "$os" = windows ] && exe=claude-office.exe
             CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath -ldflags "-s -w -X main.version=$V" -o "$dir/$exe" .
+            if [ "$os" = darwin ] && [ "$SIGN" = true ]; then
+              # 名前（identifier）は毎回同じにする。変えると macOS が別のプログラムとみなし、許可が外れる
+              "$RUNNER_TEMP/sign/rcodesign" sign \
+                --p12-file "$RUNNER_TEMP/sign/cert.p12" --p12-password-file "$RUNNER_TEMP/sign/pw.txt" \
+                --binary-identifier dev.claude-office --code-signature-flags runtime \
+                "$dir/$exe"
+            fi
             cp README.md README.ja.md LICENSE "$dir/"
             if [ "$os" = windows ]; then (cd "$dir" && zip -q "../../dist/$name.zip" *); else tar -czf "dist/$name.tar.gz" -C "$dir" .; fi
           done
           (cd dist && sha256sum * > checksums.txt)
+      - name: 署名の鍵を消す
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/sign"
       - name: リリースを作る（あれば載せ直す）
         env:
           TAG: ${{ steps.v.outputs.tag }}
