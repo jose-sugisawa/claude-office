@@ -78,7 +78,7 @@ jobs:
           if [ -z "$P12" ]; then
             [ -z "$PW" ] || { echo "::error::MACOS_CERT_PASSWORD だけあって MACOS_CERT_P12 がありません。秘密を入れ直してください"; exit 1; }
             # 署名を始めたあと（変数 REQUIRE_MAC_SIGN=true）は、秘密が無ければ止める（署名なしで上書きしない）
-            [ "$REQUIRE" != true ] || { echo "::error::REQUIRE_MAC_SIGN=true なのに署名の秘密がありません。署名なしでは出しません"; exit 1; }
+            [ "$(printf %s "$REQUIRE" | tr '[:upper:]' '[:lower:]')" != true ] || { echo "::error::REQUIRE_MAC_SIGN=true なのに署名の秘密がありません。署名なしでは出しません"; exit 1; }
             echo "::warning::署名の秘密が無いので、Mac 版は署名なし（ad-hoc）で作ります。版を上げると macOS の許可が外れます"
             echo "on=false" >> "$GITHUB_OUTPUT"; exit 0
           fi
