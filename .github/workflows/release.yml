@@ -8,7 +8,8 @@ name: release
 # Mac 版の署名：秘密 MACOS_CERT_P12（Developer ID Application の .p12 を base64 にした文字）と
 # MACOS_CERT_PASSWORD があるときだけ、Mac 版に Developer ID の署名を付ける（名前 dev.claude-office）。
 # 同じ署名で出し続けると、版を上げても macOS の許可（フルディスクアクセスなど）が外れない。
-# 秘密が無いとき（フォークなど）は、今までどおり署名なし（ad-hoc）で出す。
+# 秘密が無いとき（フォークなど）は、今までどおり署名なし（ad-hoc）で出す（注意の印を出す）。
+# パスワードだけある・.p12 が読めないなど、秘密が壊れているときは止める（署名なしで黙って出さない）。
 on:
   push:
     tags: ['v*']
@@ -67,8 +68,10 @@ jobs:
           RCS_URL: https://github.com/indygreg/apple-platform-rs/releases/download/apple-codesign%2F0.29.0/apple-codesign-0.29.0-x86_64-unknown-linux-musl.tar.gz
           RCS_SHA256: dbe85cedd8ee4217b64e9a0e4c2aef92ab8bcaaa41f20bde99781ff02e600002
         run: |
-          if [ -z "$P12" ] || [ -z "$PW" ]; then
-            echo "署名の秘密が無いので、Mac 版は今までどおり署名なし（ad-hoc）で作ります"
+          # .p12 があるかで決める（パスワードは空でもよい）。パスワードだけあるのは入れ違いなので止める
+          if [ -z "$P12" ]; then
+            [ -z "$PW" ] || { echo "::error::MACOS_CERT_PASSWORD だけあって MACOS_CERT_P12 がありません。秘密を入れ直してください"; exit 1; }
+            echo "::warning::署名の秘密が無いので、Mac 版は署名なし（ad-hoc）で作ります。版を上げると macOS の許可が外れます"
             echo "on=false" >> "$GITHUB_OUTPUT"; exit 0
           fi
           d="$RUNNER_TEMP/sign"; mkdir -p "$d"; chmod 700 "$d"
